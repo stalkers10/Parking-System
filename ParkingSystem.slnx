@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Parking.Data/Parking.Data.csproj" />
+  <Project Path="Parking.Services/Parking.Services.csproj" />
+  <Project Path="Parking.Tests/Parking.Tests.csproj" />
+  <Project Path="Parking.Web/Parking.Web.csproj" />
+</Solution>
