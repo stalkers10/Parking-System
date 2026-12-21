@@ -9,7 +9,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
 using Parking.Web.Components.Account.Pages;
 using Parking.Web.Components.Account.Pages.Manage;
-using Parking.Web.Data;
+using Parking.Data;
+using Parking.Data.Entities;
 
 namespace Microsoft.AspNetCore.Routing;
 

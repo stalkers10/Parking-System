@@ -3,7 +3,8 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
-using Parking.Web.Data;
+using Parking.Data;
+using Parking.Data.Entities;
 
 namespace Parking.Web.Components.Account;
 

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
-using Parking.Web.Data;
+using Parking.Data;
+using Parking.Data.Entities;
 
 namespace Parking.Web.Components.Account;
 
