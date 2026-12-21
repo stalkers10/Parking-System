@@ -1,75 +1,75 @@
-﻿@implements IDisposable
-
+@implements IDisposable
 @inject NavigationManager NavigationManager
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">Parking.Web</a>
-    </div>
+<div class="app-brand">
+    <span class="app-brand-mark">P</span>
+    <span class="app-brand-name">Parking<small>Reservation System</small></span>
 </div>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+<nav @onclick="() => OnNavigate.InvokeAsync()">
+    <NavLink class="pk-link" href="" Match="NavLinkMatch.All">Home</NavLink>
 
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
-        </div>
+    <AuthorizeView Roles="@AppRoles.Driver">
+        <div class="pk-nav-title">Driver</div>
+        <NavLink class="pk-link" href="driver" Match="NavLinkMatch.All">Dashboard</NavLink>
+        <NavLink class="pk-link" href="driver/search">Find a space</NavLink>
+        <NavLink class="pk-link" href="driver/reservations">My reservations</NavLink>
+        <NavLink class="pk-link" href="driver/vehicles">My vehicles</NavLink>
+        <NavLink class="pk-link" href="driver/payments">Payments and receipts</NavLink>
+    </AuthorizeView>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="counter">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-            </NavLink>
-        </div>
+    <AuthorizeView Roles="@AppRoles.Agent">
+        <div class="pk-nav-title">Agent</div>
+        <NavLink class="pk-link" href="agent" Match="NavLinkMatch.All">Dashboard</NavLink>
+        <NavLink class="pk-link" href="agent/entry">Entry validation</NavLink>
+        <NavLink class="pk-link" href="agent/exit">Exit validation</NavLink>
+        <NavLink class="pk-link" href="agent/arrivals">Expected arrivals</NavLink>
+        <NavLink class="pk-link" href="agent/inside">Vehicles inside</NavLink>
+    </AuthorizeView>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="weather">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-            </NavLink>
-        </div>
+    <AuthorizeView Roles="@AppRoles.Manager">
+        <div class="pk-nav-title">Manager</div>
+        <NavLink class="pk-link" href="manager" Match="NavLinkMatch.All">Dashboard</NavLink>
+        <NavLink class="pk-link" href="manager/car-parks">Car parks</NavLink>
+        <NavLink class="pk-link" href="manager/spaces">Spaces</NavLink>
+        <NavLink class="pk-link" href="manager/pricing">Pricing rules</NavLink>
+        <NavLink class="pk-link" href="manager/reports">Reports</NavLink>
+    </AuthorizeView>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="auth">
-                <span class="bi bi-lock-nav-menu" aria-hidden="true"></span> Auth Required
-            </NavLink>
-        </div>
+    <AuthorizeView Roles="@AppRoles.Administrator">
+        <div class="pk-nav-title">Administration</div>
+        <NavLink class="pk-link" href="admin" Match="NavLinkMatch.All">Dashboard</NavLink>
+        <NavLink class="pk-link" href="admin/users">Users and staff</NavLink>
+    </AuthorizeView>
 
-        <AuthorizeView>
-            <Authorized>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/Manage">
-                        <span class="bi bi-person-fill-nav-menu" aria-hidden="true"></span> @context.User.Identity?.Name
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <form action="Account/Logout" method="post">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="ReturnUrl" value="@currentUrl" />
-                        <button type="submit" class="nav-link">
-                            <span class="bi bi-arrow-bar-left-nav-menu" aria-hidden="true"></span> Logout
-                        </button>
-                    </form>
-                </div>
-            </Authorized>
-            <NotAuthorized>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/Register">
-                        <span class="bi bi-person-nav-menu" aria-hidden="true"></span> Register
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/Login">
-                        <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> Login
-                    </NavLink>
-                </div>
-            </NotAuthorized>
-        </AuthorizeView>
-    </nav>
+    <AuthorizeView>
+        <Authorized>
+            <NavLink class="pk-link" href="notifications">Notifications</NavLink>
+        </Authorized>
+    </AuthorizeView>
+</nav>
+
+<div class="pk-nav-bottom">
+    <AuthorizeView>
+        <Authorized>
+            <NavLink class="pk-link" href="Account/Manage">Profile</NavLink>
+            <div class="pk-link pk-link-user">@context.User.Identity?.Name</div>
+            <form action="Account/Logout" method="post">
+                <AntiforgeryToken />
+                <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                <button type="submit" class="pk-link">Logout</button>
+            </form>
+        </Authorized>
+        <NotAuthorized>
+            <NavLink class="pk-link" href="Account/Login">Login</NavLink>
+            <NavLink class="pk-link" href="Account/Register">Register</NavLink>
+        </NotAuthorized>
+    </AuthorizeView>
 </div>
 
 @code {
+    [Parameter] public EventCallback OnNavigate { get; set; }
+
     private string? currentUrl;
 
     protected override void OnInitialized()
@@ -84,9 +84,5 @@
         StateHasChanged();
     }
 
-    public void Dispose()
-    {
-        NavigationManager.LocationChanged -= OnLocationChanged;
-    }
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
 }
-

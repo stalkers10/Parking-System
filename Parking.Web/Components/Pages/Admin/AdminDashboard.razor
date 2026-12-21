@@ -1,0 +1,14 @@
+@page "/admin"
+@attribute [Authorize(Roles = AppRoles.Administrator)]
+
+<PageTitle>Administrator dashboard</PageTitle>
+
+<div class="pk-page-header"><h1>Administrator dashboard</h1></div>
+
+<div class="pk-grid mb-4">
+    <StatCard Title="Users" Value="—" Hint="Count per role" />
+    <StatCard Title="Car parks" Value="—" Hint="Registered car parks" />
+    <StatCard Title="Reservations today" Value="—" Hint="All car parks" />
+</div>
+
+<PagePlaceholder Title="Dashboard content" Owner="Member 1" Requirements="FR-03" Branch="feature/admin-dashboard" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />

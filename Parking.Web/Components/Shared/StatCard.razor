@@ -1,0 +1,14 @@
+<div class="pk-stat">
+    <div class="pk-stat-title">@Title</div>
+    <div class="pk-stat-value">@Value</div>
+    @if (!string.IsNullOrWhiteSpace(Hint))
+    {
+        <div class="pk-stat-hint">@Hint</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string? Hint { get; set; }
+}

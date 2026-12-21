@@ -1,0 +1,119 @@
+/* Parking System theme. Palette sampled from the reference sneaker (cream, sand, beige, tan).
+   Rule: use the --pk-* variables and the pk-* classes below, never hard-coded colors. */
+:root{
+  --pk-cream:#F7F3E8;      /* page background */
+  --pk-ivory:#FCFAF4;      /* cards, top bar, form fields */
+  --pk-sand:#EADFCF;       /* sidebar, table headers, soft panels */
+  --pk-beige:#D9C9AE;      /* brand color: borders, brand mark, hover fills */
+  --pk-tan:#C2A87D;        /* accent: highlights, placeholders, disabled buttons */
+  --pk-brown:#7A5C34;      /* primary actions (white text, contrast 6.2) */
+  --pk-brown-dark:#5F4527; /* hover and pressed state */
+  --pk-ink:#3B3128;        /* text */
+  --pk-muted:#6B5E50;      /* secondary text */
+  --pk-greige:#CFC6B8;     /* neutral borders, inactive items */
+  --pk-success:#5E7A5A;    /* free, paid, completed */
+  --pk-warning:#E8C36A;    /* in progress, pending, reserved */
+  --pk-danger:#A34F3A;     /* errors, occupied, overdue, cancel and delete */
+  --pk-info:#4A6C7A;       /* confirmed, information */
+  --pk-radius:14px;
+  --pk-shadow:0 1px 2px rgba(59,49,40,.06),0 8px 24px rgba(59,49,40,.07);
+  --bs-body-bg:var(--pk-cream);--bs-body-color:var(--pk-ink);--bs-border-color:var(--pk-greige);
+  --bs-link-color:var(--pk-brown);--bs-link-hover-color:var(--pk-brown-dark);
+  --bs-primary:var(--pk-brown);--bs-primary-rgb:122,92,52;
+}
+html,body{background:var(--pk-cream);color:var(--pk-ink);font-family:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+h1{font-size:1.65rem;font-weight:650;letter-spacing:-.01em}
+h2{font-size:1.25rem;font-weight:600}
+a,.btn-link{color:var(--pk-brown)}
+a:hover,.btn-link:hover{color:var(--pk-brown-dark)}
+.text-muted,.muted{color:var(--pk-muted)!important}
+code{color:var(--pk-brown-dark);background:var(--pk-sand);border-radius:6px;padding:1px 6px}
+
+/* ---- buttons */
+.btn{border-radius:10px;font-weight:550}
+.btn-primary{background-color:var(--pk-brown);border-color:var(--pk-brown);color:#fff}
+.btn-primary:hover,.btn-primary:focus,.btn-primary:active{background-color:var(--pk-brown-dark)!important;border-color:var(--pk-brown-dark)!important;color:#fff}
+.btn-primary:disabled{background-color:var(--pk-tan);border-color:var(--pk-tan)}
+.btn-outline-primary{color:var(--pk-brown);border-color:var(--pk-brown)}
+.btn-outline-primary:hover{background-color:var(--pk-brown);border-color:var(--pk-brown);color:#fff}
+.btn-secondary{background-color:var(--pk-sand);border-color:var(--pk-beige);color:var(--pk-ink)}
+.btn-secondary:hover{background-color:var(--pk-beige);border-color:var(--pk-beige);color:var(--pk-ink)}
+.btn-danger{background-color:var(--pk-danger);border-color:var(--pk-danger);color:#fff}
+.btn:focus,.form-control:focus,.form-select:focus,.form-check-input:focus{box-shadow:0 0 0 .2rem rgba(194,168,125,.45);border-color:var(--pk-tan)}
+
+/* ---- forms and validation */
+.form-control,.form-select{background-color:var(--pk-ivory);border-color:var(--pk-greige);border-radius:10px}
+.form-check-input:checked{background-color:var(--pk-brown);border-color:var(--pk-brown)}
+.valid.modified:not([type=checkbox]){outline:1px solid var(--pk-success)}
+.invalid{outline:1px solid var(--pk-danger)}
+.validation-message{color:var(--pk-danger)}
+.alert-success{background:#E6EEE3;border-color:#C5D6C0;color:#34502F}
+.alert-warning{background:#FAF0D2;border-color:#EBD9A0;color:#5C4A12}
+.alert-danger{background:#F4DED8;border-color:#E3B9AE;color:#6F3223}
+.alert-info{background:#DEE8EC;border-color:#B9CCD4;color:#2F4A55}
+
+/* ---- tables */
+.table{--bs-table-bg:transparent;--bs-table-hover-bg:rgba(217,201,174,.25);border-color:var(--pk-sand)}
+.table thead th{background:var(--pk-sand);color:var(--pk-muted);font-size:.8rem;letter-spacing:.04em;text-transform:uppercase;border-bottom:0}
+.pagination .page-link{color:var(--pk-brown);border-color:var(--pk-greige);background:var(--pk-ivory)}
+.pagination .active>.page-link{background:var(--pk-brown);border-color:var(--pk-brown);color:#fff}
+
+/* ---- app shell */
+.app-shell{display:flex;min-height:100vh}
+.app-sidebar{width:264px;flex:0 0 264px;background:var(--pk-sand);border-right:1px solid var(--pk-beige);position:sticky;top:0;height:100vh;overflow-y:auto;padding:18px 14px;z-index:20}
+.app-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.app-topbar{display:flex;align-items:center;gap:14px;height:60px;padding:0 24px;background:var(--pk-ivory);border-bottom:1px solid var(--pk-sand);position:sticky;top:0;z-index:10}
+.topbar-title{flex:1;font-weight:600;color:var(--pk-muted)}
+.topbar-user{font-size:.9rem;color:var(--pk-muted)}
+.app-content{padding:28px 28px 64px;max-width:1280px;width:100%;margin:0 auto}
+.menu-toggle{display:none;background:none;border:1px solid var(--pk-beige);border-radius:10px;padding:4px 10px;font-size:1.2rem;color:var(--pk-ink)}
+.pk-bell{position:relative;display:inline-flex;color:var(--pk-ink)}
+.pk-bell-count{position:absolute;top:-6px;right:-8px;background:var(--pk-danger);color:#fff;border-radius:999px;font-size:.65rem;padding:1px 5px}
+
+.app-brand{display:flex;align-items:center;gap:12px;padding:4px 8px 14px}
+.app-brand-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--pk-beige);color:var(--pk-brown);font-weight:800;font-size:1.3rem;box-shadow:inset 0 0 0 2px var(--pk-tan)}
+.app-brand-name{font-weight:700;line-height:1.05}
+.app-brand-name small{display:block;font-weight:500;color:var(--pk-muted);font-size:.75rem}
+.pk-nav-title{font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--pk-muted);margin:18px 10px 6px}
+.pk-link{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;border-radius:10px;background:none;color:var(--pk-ink);text-decoration:none;text-align:left;font:inherit}
+.pk-link:hover{background:rgba(252,250,244,.65);color:var(--pk-ink)}
+.pk-link.active{background:var(--pk-ivory);box-shadow:inset 3px 0 0 var(--pk-brown);font-weight:600}
+.pk-link-user{color:var(--pk-muted);font-size:.85rem;word-break:break-all}
+.pk-nav-bottom{margin-top:auto;padding-top:12px;border-top:1px solid var(--pk-beige)}
+.app-sidebar{display:flex;flex-direction:column}
+
+/* ---- building blocks */
+.pk-page-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+.pk-page-header h1{margin:0}
+.pk-card{background:var(--pk-ivory);border:1px solid var(--pk-sand);border-radius:var(--pk-radius);box-shadow:var(--pk-shadow);padding:20px}
+.pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.pk-stat{background:var(--pk-ivory);border:1px solid var(--pk-sand);border-radius:var(--pk-radius);box-shadow:var(--pk-shadow);padding:16px 18px;border-top:4px solid var(--pk-tan)}
+.pk-stat-title{color:var(--pk-muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}
+.pk-stat-value{font-size:1.9rem;font-weight:700;line-height:1.2}
+.pk-stat-hint{color:var(--pk-muted);font-size:.8rem}
+.pk-placeholder{border:2px dashed var(--pk-tan);border-radius:var(--pk-radius);background:repeating-linear-gradient(135deg,var(--pk-ivory),var(--pk-ivory) 14px,var(--pk-cream) 14px,var(--pk-cream) 28px);padding:22px}
+.pk-placeholder .pk-tag{display:inline-block;background:var(--pk-warning);color:var(--pk-ink);border-radius:999px;padding:2px 10px;font-size:.7rem;font-weight:700;letter-spacing:.06em}
+.pk-placeholder dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:12px 0 0;font-size:.9rem}
+.pk-placeholder dt{color:var(--pk-muted);font-weight:500}
+.pk-placeholder dd{margin:0}
+
+/* ---- status badges: always use these for statuses (see CONTRIBUTING) */
+.pk-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:600;border:1px solid transparent}
+.pk-badge--success{background:#E1EBDE;color:#34502F;border-color:#C5D6C0}
+.pk-badge--warning{background:#FAF0D2;color:#5C4A12;border-color:#EBD9A0}
+.pk-badge--danger{background:#F4DED8;color:#6F3223;border-color:#E3B9AE}
+.pk-badge--info{background:#DEE8EC;color:#2F4A55;border-color:#B9CCD4}
+.pk-badge--neutral{background:var(--pk-sand);color:var(--pk-muted);border-color:var(--pk-greige)}
+
+/* ---- error banner */
+#blazor-error-ui{background:#FAF0D2;color:var(--pk-ink);border-top:2px solid var(--pk-warning);bottom:0;box-shadow:0 -1px 2px rgba(0,0,0,.2);display:none;left:0;padding:.6rem 1.25rem .7rem;position:fixed;width:100%;z-index:1000}
+#blazor-error-ui .dismiss{cursor:pointer;position:absolute;right:.75rem;top:.5rem}
+
+/* ---- small screens */
+@media (max-width:991.98px){
+  .menu-toggle{display:inline-block}
+  .app-sidebar{position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .2s ease;box-shadow:var(--pk-shadow)}
+  .menu-open .app-sidebar{transform:none}
+  .app-topbar{padding:0 14px}
+  .app-content{padding:20px 14px 56px}
+}
