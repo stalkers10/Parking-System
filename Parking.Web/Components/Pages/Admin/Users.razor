@@ -1,0 +1,8 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = AppRoles.Administrator)]
+
+<PageTitle>Users and staff</PageTitle>
+
+<div class="pk-page-header"><h1>Users and staff</h1></div>
+
+<PagePlaceholder Title="Users and staff" Owner="Member 1" Requirements="FR-02, FR-26" Branch="feature/staff-admin" Description="List users, create staff accounts with a role, change roles, lock or unlock accounts." />

@@ -1,0 +1,24 @@
+<div class="pk-placeholder">
+    <span class="pk-tag">PLACEHOLDER</span>
+    <h2 class="mt-2 mb-1">@Title</h2>
+    @if (!string.IsNullOrWhiteSpace(Description))
+    {
+        <p class="muted mb-0">@Description</p>
+    }
+    <dl>
+        <dt>Owner</dt><dd>@Owner</dd>
+        <dt>Requirements</dt><dd>@Requirements</dd>
+        <dt>Branch</dt><dd><code>@Branch</code></dd>
+        <dt>To do</dt><dd>Delete this component from the page file and build the real screen there.</dd>
+    </dl>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Owner { get; set; } = "";
+    [Parameter] public string Requirements { get; set; } = "";
+    [Parameter] public string Branch { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

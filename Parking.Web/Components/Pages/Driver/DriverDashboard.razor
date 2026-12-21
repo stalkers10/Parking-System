@@ -1,0 +1,14 @@
+@page "/driver"
+@attribute [Authorize(Roles = AppRoles.Driver)]
+
+<PageTitle>My dashboard</PageTitle>
+
+<div class="pk-page-header"><h1>My dashboard</h1></div>
+
+<div class="pk-grid mb-4">
+    <StatCard Title="Active reservations" Value="—" Hint="Upcoming and in progress" />
+    <StatCard Title="My vehicles" Value="—" Hint="Registered vehicles" />
+    <StatCard Title="Notifications" Value="—" Hint="Unread" />
+</div>
+
+<PagePlaceholder Title="Dashboard content" Owner="Member 1" Requirements="FR-03" Branch="feature/role-navigation" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />

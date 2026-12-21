@@ -33,7 +33,7 @@ A web application where drivers find and reserve a parking space for a time slot
 ## Solution structure
 
 ```
-ParkingSystem.sln
+ParkingSystem.slnx
 ├── Parking.Data            Data layer
 │   ├── Entities/           Entity classes (ApplicationUser, and the domain entities)
 │   ├── Configurations/     Fluent API configuration, one class per entity
