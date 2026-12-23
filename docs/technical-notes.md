@@ -12,6 +12,8 @@ service interfaces in `Parking.Services`. Services use EF Core and
 | Module | Implementation | Requirement |
 |---|---|---|
 | Staff administration | Account list, staff creation, role changes and account locking | FR-02, FR-26 |
+| Dashboards | Driver vehicle and notification counts; administrator account counts per role | FR-03 |
+| Profile | Full name required at registration, full name and phone editable | FR-01, FR-04 |
 | Vehicles | Drivers manage their own vehicles; licence plates are unique across all drivers | FR-05 |
 
 ## Member 4 modules

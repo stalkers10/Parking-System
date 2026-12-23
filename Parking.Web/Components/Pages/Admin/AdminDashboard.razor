@@ -1,14 +1,55 @@
 @page "/admin"
 @attribute [Authorize(Roles = AppRoles.Administrator)]
+@using System.Security.Claims
+@using Parking.Services.Interfaces
+@inject AuthenticationStateProvider Auth
+@inject IUserAdministrationService UserAdministration
+@inject ILogger<AdminDashboard> Logger
 
 <PageTitle>Administrator dashboard</PageTitle>
 
-<div class="pk-page-header"><h1>Administrator dashboard</h1></div>
-
-<div class="pk-grid mb-4">
-    <StatCard Title="Users" Value="—" Hint="Count per role" />
-    <StatCard Title="Car parks" Value="—" Hint="Registered car parks" />
-    <StatCard Title="Reservations today" Value="—" Hint="All car parks" />
+<div class="pk-page-header">
+    <div><h1>Administrator dashboard</h1><p class="pk-page-description">Accounts by role.</p></div>
 </div>
 
-<PagePlaceholder Title="Dashboard content" Owner="Member 1" Requirements="FR-03" Branch="feature/admin-dashboard" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />
+@if (error)
+{
+    <div class="alert alert-danger" role="alert">The account figures could not be loaded. Reload the page to try again.</div>
+}
+
+<div class="pk-grid mb-4">
+    <StatCard Title="Drivers" Value="@Count(AppRoles.Driver)" Hint="Customer accounts" />
+    <StatCard Title="Parking agents" Value="@Count(AppRoles.Agent)" Hint="Staff accounts" />
+    <StatCard Title="Parking managers" Value="@Count(AppRoles.Manager)" Hint="Staff accounts" />
+    <StatCard Title="Administrators" Value="@Count(AppRoles.Administrator)" Hint="Staff accounts" />
+</div>
+
+<section class="pk-card pk-section">
+    <h2>Shortcuts</h2>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary" href="admin/users">Manage users and staff</a>
+        <a class="btn btn-outline-primary" href="admin/refunds">Review refund requests</a>
+    </div>
+</section>
+
+@code {
+    private IReadOnlyDictionary<string, int>? counts;
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        try
+        {
+            counts = await UserAdministration.CountByRoleAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading the dashboard failed");
+            error = true;
+        }
+    }
+
+    private string Count(string role) => counts?.GetValueOrDefault(role).ToString("N0") ?? "—";
+}

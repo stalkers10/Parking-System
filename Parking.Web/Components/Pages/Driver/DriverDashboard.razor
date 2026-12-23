@@ -1,14 +1,55 @@
 @page "/driver"
 @attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.Security.Claims
+@using Parking.Services.Interfaces
+@inject AuthenticationStateProvider Auth
+@inject IVehicleService VehicleService
+@inject INotificationService NotificationService
+@inject ILogger<DriverDashboard> Logger
 
 <PageTitle>My dashboard</PageTitle>
 
-<div class="pk-page-header"><h1>My dashboard</h1></div>
-
-<div class="pk-grid mb-4">
-    <StatCard Title="Active reservations" Value="—" Hint="Upcoming and in progress" />
-    <StatCard Title="My vehicles" Value="—" Hint="Registered vehicles" />
-    <StatCard Title="Notifications" Value="—" Hint="Unread" />
+<div class="pk-page-header">
+    <div><h1>My dashboard</h1><p class="pk-page-description">Your vehicles and latest updates.</p></div>
 </div>
 
-<PagePlaceholder Title="Dashboard content" Owner="Member 1" Requirements="FR-03" Branch="feature/role-navigation" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />
+@if (error)
+{
+    <div class="alert alert-danger" role="alert">Your dashboard could not be loaded. Reload the page to try again.</div>
+}
+
+<div class="pk-grid mb-4">
+    <StatCard Title="My vehicles" Value="@(vehicles?.ToString("N0") ?? "—")" Hint="Registered vehicles" />
+    <StatCard Title="Notifications" Value="@(unread?.ToString("N0") ?? "—")" Hint="Unread" />
+</div>
+
+<section class="pk-card pk-section">
+    <h2>Shortcuts</h2>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary" href="driver/vehicles">Manage my vehicles</a>
+        <a class="btn btn-outline-primary" href="driver/payments">Payments and receipts</a>
+        <a class="btn btn-outline-primary" href="notifications">Read notifications</a>
+    </div>
+</section>
+
+@code {
+    private int? vehicles;
+    private int? unread;
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        try
+        {
+            vehicles = (await VehicleService.ListAsync(userId)).Count;
+            unread = await NotificationService.UnreadCountAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading the dashboard failed");
+            error = true;
+        }
+    }
+}
