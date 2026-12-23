@@ -1,8 +1,65 @@
 @page "/notifications"
 @attribute [Authorize]
+@using System.Security.Claims
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject AuthenticationStateProvider Auth
+@inject INotificationService NotificationService
 
 <PageTitle>Notifications</PageTitle>
+<div class="pk-page-header">
+    <div><h1>Notifications</h1><p class="pk-page-description">Updates about your parking activity.</p></div>
+    @if (items is not null)
+    {
+        <span class="pk-badge pk-badge--info">@items.Count(x => x.ReadAtUtc is null) unread</span>
+    }
+</div>
 
-<div class="pk-page-header"><h1>Notifications</h1></div>
+<section class="pk-card pk-section">
+    <h2>Recent updates</h2>
+    @if (items is null)
+    {
+        <p class="muted">Loading notifications...</p>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="pk-empty"><strong>No notifications yet</strong><p>Payment and reservation updates will appear here.</p></div>
+    }
+    else
+    {
+        <div class="pk-record-list">
+            @foreach (var item in items)
+            {
+                <article class="pk-record @(item.ReadAtUtc is null ? "pk-record--unread" : "")">
+                    <div>
+                        <span class="pk-badge @(item.ReadAtUtc is null ? "pk-badge--info" : "pk-badge--neutral")">@(item.ReadAtUtc is null ? "Unread" : "Read")</span>
+                        <p class="pk-record-text">@item.Message</p>
+                        <small class="muted">@DateTime.SpecifyKind(item.CreatedAtUtc, DateTimeKind.Utc).ToString("yyyy-MM-dd HH:mm") UTC</small>
+                    </div>
+                    @if (item.ReadAtUtc is null)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => MarkReadAsync(item.Id)">Mark as read</button>
+                    }
+                </article>
+            }
+        </div>
+    }
+</section>
 
-<PagePlaceholder Title="Notifications" Owner="Member 4" Requirements="FR-21" Branch="feature/notifications" Description="In-app notifications with read and unread state." />
+@code {
+    private string? userId;
+    private IReadOnlyList<NotificationItem>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        items = userId is null ? [] : await NotificationService.ListAsync(userId);
+    }
+
+    private async Task MarkReadAsync(int id)
+    {
+        if (userId is null) return;
+        await NotificationService.MarkReadAsync(userId, id);
+        items = await NotificationService.ListAsync(userId);
+    }
+}

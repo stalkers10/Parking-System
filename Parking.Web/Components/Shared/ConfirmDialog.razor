@@ -1,0 +1,29 @@
+@if (Visible)
+{
+    <div class="modal d-block" role="dialog" aria-modal="true" aria-labelledby="@titleId"
+         @onkeydown="HandleKeyAsync">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="@titleId">@Title</h2></div>
+                <div class="modal-body">@Message</div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => RespondAsync(false)">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="() => RespondAsync(true)">@ConfirmText</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "Confirm action";
+    [Parameter] public string Message { get; set; } = "Are you sure?";
+    [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public EventCallback<bool> Responded { get; set; }
+    private readonly string titleId = $"confirm-{Guid.NewGuid():N}";
+    private Task RespondAsync(bool confirmed) => Responded.InvokeAsync(confirmed);
+    private Task HandleKeyAsync(KeyboardEventArgs args) =>
+        args.Key == "Escape" ? RespondAsync(false) : Task.CompletedTask;
+}

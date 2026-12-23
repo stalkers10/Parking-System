@@ -1,8 +1,6 @@
-@implements IDisposable
-@inject NavigationManager NavigationManager
 
 <div class="app-brand">
-    <span class="app-brand-mark">P</span>
+    <span class="app-brand-mark"><ParkingLogo /></span>
     <span class="app-brand-name">Parking<small>Reservation System</small></span>
 </div>
 
@@ -40,6 +38,7 @@
         <div class="pk-nav-title">Administration</div>
         <NavLink class="pk-link" href="admin" Match="NavLinkMatch.All">Dashboard</NavLink>
         <NavLink class="pk-link" href="admin/users">Users and staff</NavLink>
+        <NavLink class="pk-link" href="admin/refunds">Refund approvals</NavLink>
     </AuthorizeView>
 
     <AuthorizeView>
@@ -56,7 +55,7 @@
             <div class="pk-link pk-link-user">@context.User.Identity?.Name</div>
             <form action="Account/Logout" method="post">
                 <AntiforgeryToken />
-                <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                <input type="hidden" name="ReturnUrl" value="./" />
                 <button type="submit" class="pk-link">Logout</button>
             </form>
         </Authorized>
@@ -70,19 +69,4 @@
 @code {
     [Parameter] public EventCallback OnNavigate { get; set; }
 
-    private string? currentUrl;
-
-    protected override void OnInitialized()
-    {
-        currentUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
-        NavigationManager.LocationChanged += OnLocationChanged;
-    }
-
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
-    {
-        currentUrl = NavigationManager.ToBaseRelativePath(e.Location);
-        StateHasChanged();
-    }
-
-    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
 }

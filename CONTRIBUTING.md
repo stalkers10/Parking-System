@@ -155,7 +155,8 @@ Modules depend on each other. To avoid waiting, the owner publishes the **interf
 | `IDashboardService` | 2 | occupancy per lot and hour, reservation count, revenue, no-show and cancellation rates | Manager dashboard |
 | `IAvailabilityService` | 3 | count free spaces, find free spaces for a slot and vehicle type | Search, booking |
 | `IReservationService` | 3 | create, extend, cancel, get mine, get by code, mark expired | Pages, 1 (agent), 4 |
-| `IPaymentService` | 4 | pay (simulated), refund, extra fee, payment history, get receipt | 3 (booking, cancel), 1 (exit) |
+| `IPaymentService` | 4 | start payment, check status, payment history, get receipt | 3 (booking), 1 (exit) |
+| `IRefundService` | 4 | request refund, admin approval or rejection, check withdrawal status | 3 (cancellation), admin dashboard |
 | `INotificationService` | 4 | notify a user, list, unread count, mark read | Everybody who triggers events |
 | `IReportService` | 4 | revenue and reservation reports, CSV export | Manager |
 
@@ -245,8 +246,17 @@ Modules depend on each other. To avoid waiting, the owner publishes the **interf
 |---|---|---|---|
 | 4 | `feature/reservation-create` | `IReservationService.CreateAsync`: rules BR-01 to BR-05 inside a **transaction that re-checks the overlap just before saving** (two drivers booking at the same moment must not both succeed), automatic space assignment or manual choice, unique code generation, payment through `IPaymentService`, notification. Booking flow page: pick vehicle, slot, space (automatic, or a simple grid map by level showing free and taken spaces), summary with price, confirm and pay | FR-11, FR-13, BR-01 to BR-05 |
 | 5 | `feature/my-reservations` | List of the driver's reservations (filter by status, sort, paging); detail page showing the code large (QR-style) and status | FR-13, FR-26 |
-| 6 | `feature/reservation-change` | Extend (only if the space is free for the added period, BR-10) and cancel with the refund policy (BR-09) through `IPaymentService.RefundAsync`; confirmation dialog | FR-12, BR-09, BR-10 |
+| 6 | `feature/reservation-change` | Extend (only if the space is free for the added period, BR-10) and cancel with the refund policy (BR-09) through `IRefundService.RequestAsync`; confirmation dialog | FR-12, BR-09, BR-10 |
 | 7 | `feature/reservation-expiry` | `BackgroundService` that runs every minute and marks Confirmed reservations as Expired once `Start + tolerance` has passed (BR-06); tolerance configurable in `appsettings.json` (`Parking:ToleranceMinutes`, default 30); notification to the driver | FR-14, BR-06 |
+
+**Refund handoff with Member 4:** In the reservation cancellation flow, use the
+original successful payment ID and the reservation's UTC start when calling
+`IRefundService.RequestAsync(userId, paymentId, reservationStartUtc)`. Call it
+only for an accepted cancellation. The refund service calculates the amount and
+queues it for administrator approval. It does not send money until an
+administrator approves the request. Show the driver the policy and explain that
+an approved refund may take time to arrive. Coordinate cancellation and refund
+request persistence so a failed request can be retried without duplicate refunds.
 
 **Week 3:** concurrency test (two parallel bookings of the last free space), performance check of the search query with the demo data, UI polish, help on the report (sequence diagrams and business rules).
 

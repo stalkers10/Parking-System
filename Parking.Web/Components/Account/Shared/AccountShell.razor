@@ -1,0 +1,32 @@
+<div class="account-shell">
+    <aside class="account-intro">
+        <div class="account-brand"><span class="app-brand-mark"><ParkingLogo /></span><span>Parking<span class="account-brand-sub">Reservation System</span></span></div>
+        <div class="account-art" aria-hidden="true">
+            <svg viewBox="0 0 320 200" fill="none">
+                <path d="M20 168h280M42 168V75l112-43 124 43v93" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+                <path d="M42 75l112 39 124-39M154 32v82M62 91v61m27-51v60m29-50v57m58-55v53m31-63v63m32-73v73m24-81v81" stroke="currentColor" stroke-width="3"/>
+                <path d="M68 135l17 6m10 4 17 6m73-8 15-5m14-4 17-6m13-5 13-5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                <rect x="131" y="117" width="46" height="43" rx="7" fill="currentColor"/>
+                <path d="M146 150v-23h10c10 0 10 13 0 13h-10" stroke="var(--pk-ivory)" stroke-width="4" stroke-linejoin="round"/>
+            </svg>
+        </div>
+        <div class="account-intro-copy">
+            <p class="account-eyebrow">Parking workspace</p>
+            <h2>Parking, made simple.</h2>
+            <p>Find a space, manage reservations and keep your parking activity in one place.</p>
+        </div>
+    </aside>
+    <section class="account-form-panel">
+        <p class="account-eyebrow">@Eyebrow</p>
+        <h1>@Title</h1>
+        <p class="account-description">@Description</p>
+        @ChildContent
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Eyebrow { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

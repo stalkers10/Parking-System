@@ -13,6 +13,21 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+builder.Services.AddScoped<Parking.Web.Services.AlertService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<Parking.Services.Interfaces.INotificationService, Parking.Services.Implementations.NotificationService>();
+var camPayOptions = builder.Configuration.GetSection("CamPay").Get<Parking.Services.Payments.CamPayOptions>() ?? new();
+builder.Services.AddSingleton(camPayOptions);
+builder.Services.AddHttpClient<Parking.Services.Payments.ICamPayClient, Parking.Services.Payments.CamPayClient>(client =>
+{
+    client.BaseAddress = new Uri(camPayOptions.Live ? "https://www.campay.net/" : "https://demo.campay.net/");
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<Parking.Services.Interfaces.IPaymentService, Parking.Services.Implementations.PaymentService>();
+builder.Services.AddHostedService<Parking.Web.Services.PaymentReconciliationWorker>();
+builder.Services.AddScoped<Parking.Services.Interfaces.IReportService, Parking.Services.Implementations.ReportService>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("RefundPolicy").Get<Parking.Services.Implementations.RefundPolicy>() ?? new());
+builder.Services.AddScoped<Parking.Services.Interfaces.IRefundService, Parking.Services.Implementations.RefundService>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
@@ -27,7 +42,7 @@ builder.Services.AddAuthentication(options =>
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
         ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
     
-    builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
         options.UseSqlServer(connectionString, b => b.MigrationsAssembly("Parking.Data")));
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
@@ -72,6 +87,19 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 
 app.UseAntiforgery();
+
+app.MapGet("/driver/receipts/{paymentId:guid}/download", async (
+    Guid paymentId, System.Security.Claims.ClaimsPrincipal user,
+    Parking.Services.Interfaces.IPaymentService payments, CancellationToken cancellationToken) =>
+{
+    var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    if (userId is null) return Results.NotFound();
+    var payment = await payments.GetAsync(userId, paymentId, cancellationToken);
+    if (payment?.ReceiptId is null || payment.Status != Parking.Data.Entities.PaymentStatus.Succeeded)
+        return Results.NotFound();
+    var pdf = Parking.Services.Implementations.ReceiptPdf.Create(payment);
+    return Results.File(pdf, "application/pdf", $"receipt-{payment.ReceiptId}.pdf");
+}).RequireAuthorization(policy => policy.RequireRole(AppRoles.Driver));
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

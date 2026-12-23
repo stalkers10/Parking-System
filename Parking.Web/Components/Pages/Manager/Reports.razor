@@ -1,8 +1,140 @@
 @page "/manager/reports"
 @attribute [Authorize(Roles = AppRoles.Manager)]
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@implements IAsyncDisposable
+@inject IReportService ReportService
+@inject TimeProvider Clock
+@inject IJSRuntime JS
 
 <PageTitle>Reports</PageTitle>
+<div class="pk-page-header">
+    <div><h1>Reports</h1><p class="pk-page-description">Review revenue and export payment records.</p></div>
+</div>
 
-<div class="pk-page-header"><h1>Reports</h1></div>
+<section class="pk-card pk-section">
+    <h2 class="h4">Payment revenue</h2>
+    <p class="muted">Successful payments by completion date (UTC).</p>
+    <EditForm Model="filters" OnValidSubmit="ApplyAsync">
+        <div class="row g-3 align-items-end">
+            <div class="col-sm-4">
+                <label class="form-label" for="report-from">From</label>
+                <InputDate id="report-from" class="form-control" @bind-Value="filters.From" />
+            </div>
+            <div class="col-sm-4">
+                <label class="form-label" for="report-through">Through</label>
+                <InputDate id="report-through" class="form-control" @bind-Value="filters.Through" />
+            </div>
+            <div class="col-sm-4">
+                <button class="btn btn-primary" type="submit" disabled="@busy">Apply dates</button>
+            </div>
+        </div>
+    </EditForm>
+</section>
 
-<PagePlaceholder Title="Reports" Owner="Member 4" Requirements="FR-25" Branch="feature/reports" Description="Reservations and revenue per period and car park, with CSV export." />
+@if (error is not null)
+{
+    <div class="alert alert-warning mt-3" role="alert">@error</div>
+}
+@if (report is not null)
+{
+    <div class="pk-grid my-3">
+        <StatCard Title="Successful payments" Value="@report.PaymentCount.ToString("N0")" />
+        <StatCard Title="Revenue" Value="@($"{report.TotalXaf:N0} XAF")" />
+    </div>
+    <section class="pk-card pk-section">
+        <div class="pk-section-heading">
+            <div><h2>Payment records</h2><p class="pk-page-description">@appliedFrom.ToString("yyyy-MM-dd") to @appliedThrough.ToString("yyyy-MM-dd") UTC</p></div>
+            <button type="button" class="btn btn-outline-primary" @onclick="ExportAsync" disabled="@busy">Download CSV</button>
+        </div>
+    @if (report.Page.Items.Count == 0)
+    {
+        <div class="pk-empty"><strong>No successful payments</strong><p>Try selecting a different date range.</p></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Reservation</th><th>Paid at (UTC)</th><th>Amount</th></tr></thead>
+                <tbody>
+                    @foreach (var row in report.Page.Items)
+                    {
+                        <tr>
+                            <td>@row.ReservationReference</td>
+                            <td>@row.PaidAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@row.AmountXaf.ToString("N0") XAF</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager PageNumber="@report.Page.PageNumber" TotalPages="@report.Page.TotalPages" PageChanged="LoadPageAsync" />
+    }
+    </section>
+}
+
+@code {
+    private sealed class ReportFilters
+    {
+        public DateOnly From { get; set; }
+        public DateOnly Through { get; set; }
+    }
+
+    private readonly ReportFilters filters = new();
+    private DateOnly appliedFrom;
+    private DateOnly appliedThrough;
+    private RevenueReport? report;
+    private string? error;
+    private bool busy;
+    private IJSObjectReference? module;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime);
+        filters.From = new DateOnly(today.Year, today.Month, 1);
+        filters.Through = today;
+        await ApplyAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (filters.Through < filters.From || filters.Through == DateOnly.MaxValue)
+        {
+            error = "Choose a valid date range.";
+            return;
+        }
+        appliedFrom = filters.From;
+        appliedThrough = filters.Through;
+        await LoadPageAsync(1);
+    }
+
+    private async Task LoadPageAsync(int page)
+    {
+        busy = true;
+        error = null;
+        try { report = await ReportService.RevenueAsync(appliedFrom, appliedThrough, page, 20); }
+        catch (Exception) { error = "The report could not be loaded. Please try again."; report = null; }
+        finally { busy = false; }
+    }
+
+    private async Task ExportAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            var bytes = await ReportService.ExportRevenueCsvAsync(appliedFrom, appliedThrough);
+            using var stream = new MemoryStream(bytes);
+            using var reference = new DotNetStreamReference(stream);
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/report-download.js");
+            await module.InvokeVoidAsync("downloadFile", $"revenue-{appliedFrom:yyyy-MM-dd}-{appliedThrough:yyyy-MM-dd}.csv", reference);
+        }
+        catch (Exception) { error = "The CSV could not be downloaded. Please try again."; }
+        finally { busy = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null) await module.DisposeAsync();
+    }
+}

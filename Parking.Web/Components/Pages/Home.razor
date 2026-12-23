@@ -9,16 +9,80 @@
         <p class="muted">Opening your dashboard...</p>
     </Authorized>
     <NotAuthorized>
-        <div class="pk-card" style="max-width:720px">
-            <h1>Find and reserve a parking space</h1>
-            <p class="muted">Search car parks, reserve a space for your time slot, pay online and enter with your reservation code.</p>
-            <a class="btn btn-primary me-2" href="Account/Login">Login</a>
-            <a class="btn btn-secondary" href="Account/Register">Create an account</a>
+        <div class="welcome-page">
+            <section class="welcome-hero">
+                <div class="welcome-copy">
+                    <p class="welcome-eyebrow"><span class="welcome-eyebrow-dot"></span> Parking reservation</p>
+                    <h1>Find your space.<br />Park with confidence.</h1>
+                    <p class="welcome-description">Discover car parks, reserve a space for your time slot and manage your parking in one place.</p>
+                    <div class="welcome-actions">
+                        <a class="btn btn-primary" href="Account/Login">Log in <span aria-hidden="true">→</span></a>
+                        <a class="btn btn-outline-primary" href="Account/Register">Create an account</a>
+                    </div>
+                </div>
+                <div class="welcome-illustration @(motionPaused ? "motion-paused" : "")">
+                    <svg viewBox="0 0 360 270" fill="none" class="welcome-map" aria-hidden="true">
+                        <rect x="12" y="12" width="336" height="246" rx="24" fill="var(--pk-ivory)"/>
+                        <path d="M12 91h336M12 180h336M99 12v246M261 12v246" stroke="var(--pk-sand)" stroke-width="2"/>
+                        <path d="M12 135h336M180 12v246" stroke="var(--pk-sand)" stroke-width="28"/>
+                        <path class="welcome-road-markings" d="M12 135h336M180 12v246" stroke="var(--pk-tan)" stroke-width="2" stroke-dasharray="7 8"/>
+                        <rect x="29" y="29" width="118" height="71" rx="12" fill="var(--pk-sand)" stroke="var(--pk-beige)" stroke-width="2"/>
+                        <path d="M48 42v45m23-45v45m23-45v45m23-45v45" stroke="var(--pk-brown)" stroke-width="2" opacity=".55"/>
+                        <rect x="213" y="170" width="118" height="71" rx="12" fill="var(--pk-sand)" stroke="var(--pk-beige)" stroke-width="2"/>
+                        <path d="M232 183v45m23-45v45m23-45v45m23-45v45" stroke="var(--pk-brown)" stroke-width="2" opacity=".55"/>
+                        <rect x="27" y="165" width="95" height="34" rx="8" fill="var(--pk-sand)" stroke="var(--pk-beige)" stroke-width="2"/>
+                        <path d="M45 170v24m22-24v24m22-24v24m22-24v24" stroke="var(--pk-brown)" stroke-width="2" opacity=".55"/>
+                        <g class="welcome-car">
+                            <rect x="-12" y="-6" width="24" height="12" rx="4" fill="var(--pk-brown-dark)" stroke="var(--pk-ivory)" stroke-width="1.5"/>
+                            <path d="M-5 -4h8l3 4-3 4h-8l-2-4z" fill="var(--pk-sand)"/>
+                            <path d="M9 -3v6" stroke="var(--pk-warning)" stroke-width="2" stroke-linecap="round"/>
+                        </g>
+                        <circle class="welcome-pin-ring" cx="219" cy="99" r="15" stroke="var(--pk-brown)" stroke-width="2"/>
+                        <g class="welcome-pin">
+                        <path d="M219 43c-20 0-36 16-36 36 0 27 36 54 36 54s36-27 36-54c0-20-16-36-36-36z" fill="var(--pk-brown)"/>
+                        <circle cx="219" cy="79" r="19" fill="var(--pk-ivory)"/>
+                        <path d="M212 91V67h10c11 0 11 13 0 13h-10" stroke="var(--pk-brown)" stroke-width="4" stroke-linejoin="round"/>
+                        </g>
+                        <circle cx="53" cy="213" r="9" fill="var(--pk-success)" opacity=".8"/>
+                        <circle cx="79" cy="228" r="12" fill="var(--pk-success)" opacity=".6"/>
+                        <circle cx="298" cy="45" r="10" fill="var(--pk-success)" opacity=".7"/>
+                    </svg>
+                    <div class="welcome-map-caption">
+                        <span class="welcome-caption-mark" aria-hidden="true">
+                            <ParkingLogo />
+                        </span>
+                        <span>Parking finder</span>
+                        <span class="welcome-availability"><span class="welcome-availability-dot"></span> Space available</span>
+                        <button type="button" class="welcome-motion-control" @onclick="ToggleMotion"
+                                aria-label="@(motionPaused ? "Resume animation" : "Pause animation")"
+                                title="@(motionPaused ? "Resume animation" : "Pause animation")">
+                            <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
+                                @if (motionPaused)
+                                {
+                                    <path d="M6 4l10 6-10 6z"/>
+                                }
+                                else
+                                {
+                                    <path d="M6 4h3v12H6zm5 0h3v12h-3z"/>
+                                }
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </section>
+            <section class="welcome-steps" aria-label="How parking works">
+                <div class="welcome-step"><span class="welcome-step-number">01</span><div><h2>Find a space</h2><p>Search car parks for your time slot.</p></div></div>
+                <div class="welcome-step"><span class="welcome-step-number">02</span><div><h2>Reserve online</h2><p>Choose a space and complete payment.</p></div></div>
+                <div class="welcome-step"><span class="welcome-step-number">03</span><div><h2>Arrive and park</h2><p>Use your reservation code at entry.</p></div></div>
+            </section>
         </div>
     </NotAuthorized>
 </AuthorizeView>
 
 @code {
+    private bool motionPaused;
+    private void ToggleMotion() => motionPaused = !motionPaused;
+
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthProvider.GetAuthenticationStateAsync()).User;

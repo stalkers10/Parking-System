@@ -242,6 +242,9 @@ Reference only: a new member does **not** run these steps, they clone the reposi
 ## Documentation and team
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): team workflow, module ownership, Git and migration rules
+- [Shared components](docs/shared-components.md): reusable UI and paging examples
+- [CamPay integration](docs/campay.md): payment and refund setup
+- [Technical notes](docs/technical-notes.md): architecture, workflows and test coverage
 - Software Requirements Specification: requirements (FR-xx), business rules (BR-xx), UML diagrams
 - Technical report (PDF): added at delivery
 

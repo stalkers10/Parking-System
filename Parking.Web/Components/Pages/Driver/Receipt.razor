@@ -1,0 +1,49 @@
+@page "/driver/receipts/{PaymentId:guid}"
+@attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.Security.Claims
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject AuthenticationStateProvider Auth
+@inject IPaymentService PaymentService
+@inject IJSRuntime JS
+
+<PageTitle>Payment receipt</PageTitle>
+<div class="pk-page-header">
+    <div><h1>Payment receipt</h1><p class="pk-page-description">Your record of a completed payment.</p></div>
+</div>
+
+@if (payment?.ReceiptId is null)
+{
+    <div class="pk-card pk-empty">Receipt unavailable.</div>
+}
+else
+{
+    <div class="pk-card pk-section receipt-content">
+        <span class="pk-badge pk-badge--success">Paid</span>
+        <h2 class="mt-3">Receipt details</h2>
+        <dl>
+            <dt>Receipt number</dt><dd>@payment.ReceiptId</dd>
+            <dt>Reservation</dt><dd>@payment.ReservationReference</dd>
+            <dt>Amount paid</dt><dd>@payment.AmountXaf.ToString("N0") XAF</dd>
+            <dt>Issued (UTC)</dt><dd>@payment.IssuedAtUtc?.ToString("yyyy-MM-dd HH:mm")</dd>
+        </dl>
+    </div>
+    <div class="receipt-actions mt-3">
+        <a class="btn btn-primary" href="@($"driver/receipts/{PaymentId}/download")" download>Download PDF</a>
+        <button type="button" class="btn btn-outline-primary" @onclick="PrintAsync">Print</button>
+        <a class="btn btn-outline-secondary" href="driver/payments">Back to payments</a>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid PaymentId { get; set; }
+    private PaymentItem? payment;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        payment = userId is null ? null : await PaymentService.GetAsync(userId, PaymentId);
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("window.print");
+}

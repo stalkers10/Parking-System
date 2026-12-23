@@ -1,0 +1,17 @@
+@using Parking.Web.Services
+@implements IDisposable
+@inject AlertService Alerts
+
+@foreach (var message in Alerts.Messages)
+{
+    <div class="alert alert-@message.Kind.ToString().ToLowerInvariant() alert-dismissible" role="alert">
+        @message.Text
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Alerts.Dismiss(message.Id)"></button>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() => Alerts.Changed += Refresh;
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Alerts.Changed -= Refresh;
+}

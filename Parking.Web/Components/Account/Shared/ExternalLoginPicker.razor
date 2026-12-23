@@ -6,7 +6,7 @@
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
 
-@if (externalLogins.Length == 0)
+@if (externalLogins.Length == 0 && !HideWhenEmpty)
 {
     <div>
         <p>
@@ -15,7 +15,7 @@
         </p>
     </div>
 }
-else
+else if (externalLogins.Length > 0)
 {
     <form class="form-horizontal" action="Account/PerformExternalLogin" method="post">
         <div>
@@ -32,6 +32,8 @@ else
 }
 
 @code {
+    [Parameter] public bool HideWhenEmpty { get; set; }
+
     private AuthenticationScheme[] externalLogins = [];
 
     [SupplyParameterFromQuery]

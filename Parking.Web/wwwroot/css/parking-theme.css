@@ -66,12 +66,15 @@ code{color:var(--pk-brown-dark);background:var(--pk-sand);border-radius:6px;padd
 .topbar-title{flex:1;font-weight:600;color:var(--pk-muted)}
 .topbar-user{font-size:.9rem;color:var(--pk-muted)}
 .app-content{padding:28px 28px 64px;max-width:1280px;width:100%;margin:0 auto}
-.menu-toggle{display:none;background:none;border:1px solid var(--pk-beige);border-radius:10px;padding:4px 10px;font-size:1.2rem;color:var(--pk-ink)}
+.app-menu-backdrop{display:none}
+.menu-toggle{cursor:pointer;display:none;background:none;border:1px solid var(--pk-beige);border-radius:10px;padding:4px 10px;font-size:1.2rem;color:var(--pk-ink)}
 .pk-bell{position:relative;display:inline-flex;color:var(--pk-ink)}
 .pk-bell-count{position:absolute;top:-6px;right:-8px;background:var(--pk-danger);color:#fff;border-radius:999px;font-size:.65rem;padding:1px 5px}
 
 .app-brand{display:flex;align-items:center;gap:12px;padding:4px 8px 14px}
-.app-brand-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--pk-beige);color:var(--pk-brown);font-weight:800;font-size:1.3rem;box-shadow:inset 0 0 0 2px var(--pk-tan)}
+.app-brand-mark{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:12px}
+.parking-logo{display:block;object-fit:cover}
+.app-brand-mark .parking-logo{width:48px;height:48px;border-radius:12px}
 .app-brand-name{font-weight:700;line-height:1.05}
 .app-brand-name small{display:block;font-weight:500;color:var(--pk-muted);font-size:.75rem}
 .pk-nav-title{font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--pk-muted);margin:18px 10px 6px}
@@ -112,8 +115,257 @@ code{color:var(--pk-brown-dark);background:var(--pk-sand);border-radius:6px;padd
 /* ---- small screens */
 @media (max-width:991.98px){
   .menu-toggle{display:inline-block}
-  .app-sidebar{position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .2s ease;box-shadow:var(--pk-shadow)}
-  .menu-open .app-sidebar{transform:none}
+  .app-sidebar{
+    position:fixed;left:0;top:0;transform:translateX(-105%);visibility:hidden;
+    box-shadow:var(--pk-shadow)
+  }
+  .app-shell.menu-open .app-sidebar{
+    transform:translateX(0);visibility:visible
+  }
+  .app-menu-backdrop{
+    display:block;position:fixed;inset:0;z-index:19;background:rgba(59,49,40,.38);
+    cursor:pointer;opacity:0;visibility:hidden;pointer-events:none
+  }
+  .app-shell.menu-open .app-menu-backdrop{
+    opacity:1;visibility:visible;pointer-events:auto
+  }
+  .app-shell.menu-animated .app-sidebar{
+    transition:transform 220ms cubic-bezier(.4,0,.8,.3),visibility 0s linear 220ms
+  }
+  .app-shell.menu-animated.menu-open .app-sidebar{
+    transition:transform 380ms cubic-bezier(.22,1.12,.36,1),visibility 0s
+  }
+  .app-shell.menu-animated .app-menu-backdrop{
+    transition:opacity 220ms ease,visibility 0s linear 220ms
+  }
+  .app-shell.menu-animated.menu-open .app-menu-backdrop{
+    transition:opacity 320ms ease,visibility 0s
+  }
+  .menu-toggle:focus-visible{outline:2px solid var(--pk-brown);outline-offset:3px}
   .app-topbar{padding:0 14px}
+  .topbar-user{display:none}
   .app-content{padding:20px 14px 56px}
+}
+
+@media print {
+    .app-sidebar, .app-topbar, .receipt-actions, #blazor-error-ui {
+        display: none !important;
+    }
+
+    .app-shell, .app-main, .app-content {
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+}
+
+/* ---- payment, notification and report pages */
+.pk-page-description{color:var(--pk-muted);font-size:.95rem;margin:4px 0 0}
+.pk-section{margin-bottom:20px}
+.pk-section>h2,.pk-section-heading{margin-bottom:16px}
+.pk-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pk-section-heading h2{margin:0}
+.pk-empty{padding:24px;border:1px dashed var(--pk-beige);border-radius:var(--pk-radius);background:var(--pk-cream);color:var(--pk-muted)}
+.pk-empty p{margin:4px 0 0}
+.pk-record-list{display:grid;gap:10px}
+.pk-record{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--pk-sand);border-radius:12px}
+.pk-record--unread{border-left:4px solid var(--pk-info);background:var(--pk-cream)}
+.pk-record-text{margin:6px 0 2px;overflow-wrap:anywhere}
+.receipt-content{max-width:680px}
+.receipt-content dl{display:grid;grid-template-columns:minmax(110px,1fr) 2fr;gap:10px 16px;margin-bottom:0}
+.receipt-content dt{color:var(--pk-muted);font-weight:550}
+.receipt-content dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:575.98px){
+  .pk-record{align-items:flex-start;flex-direction:column}
+  .receipt-content dl{grid-template-columns:1fr;gap:3px}
+  .receipt-content dd{margin-bottom:10px}
+}
+
+/* ---- account entry pages */
+.account-shell{
+  display:grid;grid-template-columns:minmax(250px, .9fr) minmax(320px, 1fr);
+  max-width:960px;margin:clamp(12px,4vh,48px) auto;overflow:hidden;
+  border:1px solid var(--pk-sand);border-radius:20px;background:var(--pk-ivory);box-shadow:var(--pk-shadow)
+}
+.account-intro{
+  display:flex;flex-direction:column;justify-content:space-between;gap:24px;
+  padding:clamp(22px,3vw,38px);background:var(--pk-sand);color:var(--pk-ink);
+  border-right:1px solid var(--pk-beige)
+}
+.account-brand{display:flex;align-items:center;gap:12px;font-size:1.25rem;font-weight:750;line-height:1.1}
+.account-brand-sub{display:block;font-size:.75rem;font-weight:550;color:var(--pk-muted);margin-top:3px}
+.account-art{color:var(--pk-brown);width:100%;max-width:340px;margin:0 auto}
+.account-art svg{width:100%;display:block}
+.account-eyebrow{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--pk-brown);margin:0 0 8px}
+.account-intro-copy h2{font-size:clamp(1.55rem,2.6vw,2.25rem);font-weight:700;line-height:1.15;margin:0 0 10px}
+.account-intro-copy p:last-child,.account-description{color:var(--pk-muted);line-height:1.55;margin-bottom:0}
+.account-form-panel{padding:clamp(24px,4vw,48px);min-width:0}
+.account-form-panel h1{font-size:clamp(1.8rem,3vw,2.4rem);font-weight:700;line-height:1.15;margin:0}
+.account-description{margin:8px 0 24px}
+.account-form{display:grid;gap:16px}
+.account-field{display:grid;gap:5px}
+.account-field .form-label,.account-label-row .form-label{font-weight:600;margin:0}
+.account-field .form-control{padding:10px 12px;min-height:44px}
+.account-label-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.account-label-row a,.account-switch{font-size:.9rem}
+.account-remember{margin:0;cursor:pointer}
+.account-submit{width:100%;min-height:44px}
+.account-switch{border-top:1px solid var(--pk-sand);padding-top:18px;margin:22px 0 0;color:var(--pk-muted)}
+.account-switch a,.account-label-row a{font-weight:600}
+@media(max-width:767.98px){
+  .account-shell{grid-template-columns:1fr;margin:8px auto;border-radius:16px}
+  .account-intro{padding:14px 20px;border-right:0;border-bottom:1px solid var(--pk-beige)}
+  .account-art,.account-intro-copy{display:none}
+  .account-form-panel{padding:24px 20px}
+}
+
+/* ---- public landing page */
+.topbar-title-short{display:none}
+.welcome-page{max-width:1120px;margin:clamp(8px,3vh,36px) auto}
+.welcome-hero{
+  display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:center;
+  gap:clamp(24px,4vw,64px);padding:clamp(28px,5vw,64px);
+  background:var(--pk-ivory);border:1px solid var(--pk-sand);border-radius:22px;box-shadow:var(--pk-shadow)
+}
+.welcome-eyebrow{display:flex;align-items:center;gap:8px;font-size:.74rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--pk-brown);margin:0 0 16px}
+.welcome-eyebrow-dot{width:8px;height:8px;background:var(--pk-tan);border-radius:50%}
+.welcome-copy h1{font-size:clamp(2rem,4.2vw,3.6rem);line-height:1.08;letter-spacing:-.045em;font-weight:750;margin:0}
+.welcome-description{font-size:clamp(1rem,1.5vw,1.15rem);line-height:1.6;color:var(--pk-muted);max-width:490px;margin:18px 0 0}
+.welcome-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+.welcome-actions .btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:46px;padding:10px 19px}
+.welcome-illustration{position:relative;background:var(--pk-sand);border:1px solid var(--pk-beige);border-radius:20px;padding:16px;overflow:hidden}
+.welcome-map{width:100%;display:block}
+.welcome-map-caption{display:flex;align-items:center;gap:9px;color:var(--pk-brown-dark);font-size:.84rem;font-weight:650;margin:10px 4px 0}
+.welcome-caption-mark{display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:9px}
+.welcome-caption-mark .parking-logo{width:30px;height:30px;border-radius:9px}
+.welcome-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.welcome-step{display:flex;align-items:flex-start;gap:13px;padding:18px;background:var(--pk-ivory);border:1px solid var(--pk-sand);border-radius:16px}
+.welcome-step-number{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:10px;background:var(--pk-sand);color:var(--pk-brown-dark);font-size:.8rem;font-weight:700}
+.welcome-step h2{font-size:1rem;font-weight:650;margin:1px 0 4px}
+.welcome-step p{font-size:.88rem;line-height:1.45;color:var(--pk-muted);margin:0}
+@media(max-width:767.98px){
+  .topbar-title-full{display:none}
+  .topbar-title-short{display:inline}
+  .welcome-page{margin:4px auto}
+  .welcome-hero{grid-template-columns:1fr;gap:22px;padding:22px 19px;border-radius:18px}
+  .welcome-copy h1{font-size:clamp(1.85rem,8vw,2.6rem)}
+  .welcome-eyebrow{margin-bottom:12px}
+  .welcome-description{margin-top:12px;font-size:.97rem}
+  .welcome-actions{margin-top:19px;display:grid;grid-template-columns:1fr}
+  .welcome-actions .btn{width:100%}
+  .welcome-illustration{padding:9px 12px;border-radius:14px}
+  .welcome-map{max-height:155px}
+  .welcome-map-caption{margin-top:4px}
+  .welcome-steps{grid-template-columns:1fr;gap:8px;margin-top:12px}
+  .welcome-step{padding:13px}
+}
+
+
+@media (max-width:991.98px) and (prefers-reduced-motion:reduce){
+  .app-shell.menu-animated .app-sidebar,
+  .app-shell.menu-animated .app-menu-backdrop,
+  .app-shell.menu-animated.menu-open .app-sidebar,
+  .app-shell.menu-animated.menu-open .app-menu-backdrop{transition:none}
+}
+
+/* Draw control edges inside the rounded shape on account pages and the menu. */
+.account-field .form-control,
+.account-form .account-submit,
+.menu-toggle{
+  -webkit-appearance:none;
+  appearance:none;
+  border:0;
+  border-radius:10px;
+  clip-path:inset(0 round 10px);
+  outline:none;
+  background-clip:padding-box;
+}
+.account-field .form-control{
+  background:var(--pk-ivory);
+  box-shadow:inset 0 0 0 1px var(--pk-greige);
+}
+.account-form .btn-outline-secondary{
+  background:transparent;
+  color:var(--pk-muted);
+  box-shadow:inset 0 0 0 1px var(--pk-greige);
+}
+.account-form .btn-primary{
+  box-shadow:none;
+}
+.menu-toggle{
+  box-shadow:inset 0 0 0 1px var(--pk-beige);
+}
+.account-field .form-control:focus,
+.account-form .btn-outline-secondary:focus-visible,
+.menu-toggle:focus-visible{
+  box-shadow:inset 0 0 0 2px var(--pk-brown);
+  outline:none;
+}
+.account-form .btn-primary:focus-visible{
+  box-shadow:inset 0 0 0 2px var(--pk-ivory);
+  outline:none;
+}
+
+/* The car follows the access road into the marked parking bay. */
+.welcome-car{
+  transform-box:view-box;transform-origin:0 0;
+  transform:translate(116px,48px) rotate(270deg);
+  animation:welcome-park 15s ease-in-out infinite
+}
+@keyframes welcome-park{
+  /* West entrance to the north-west bay. */
+  0%{transform:translate(30px,135px) rotate(0deg);opacity:0}
+  2%{transform:translate(42px,135px) rotate(0deg);opacity:1}
+  10%{transform:translate(154px,135px) rotate(0deg)}
+  14%{transform:translate(177px,120px) rotate(-65deg)}
+  18%{transform:translate(180px,84px) rotate(-90deg)}
+  22%{transform:translate(159px,64px) rotate(-180deg)}
+  26%{transform:translate(120px,64px) rotate(-180deg)}
+  29%,31%{transform:translate(116px,48px) rotate(-90deg);opacity:1}
+  33%{transform:translate(116px,48px) rotate(-90deg);opacity:0}
+  /* East entrance to the south-east bay. */
+  34%{transform:translate(336px,135px) rotate(180deg);opacity:0}
+  36%{transform:translate(324px,135px) rotate(180deg);opacity:1}
+  43%{transform:translate(268px,135px) rotate(180deg)}
+  47%{transform:translate(255px,146px) rotate(90deg)}
+  54%{transform:translate(255px,187px) rotate(90deg)}
+  59%,63%{transform:translate(255px,200px) rotate(90deg);opacity:1}
+  65%{transform:translate(255px,200px) rotate(90deg);opacity:0}
+  /* North entrance to the west-side bay. */
+  66%{transform:translate(180px,22px) rotate(90deg);opacity:0}
+  68%{transform:translate(180px,40px) rotate(90deg);opacity:1}
+  75%{transform:translate(180px,119px) rotate(90deg)}
+  79%{transform:translate(166px,135px) rotate(180deg)}
+  88%{transform:translate(62px,135px) rotate(180deg)}
+  92%{transform:translate(56px,151px) rotate(90deg)}
+  96%,98%{transform:translate(56px,182px) rotate(90deg);opacity:1}
+  100%{transform:translate(56px,182px) rotate(90deg);opacity:0}
+}
+.welcome-road-markings{animation:welcome-road 4.6s linear infinite}
+@keyframes welcome-road{from{stroke-dashoffset:45}to{stroke-dashoffset:0}}
+.welcome-pin{transform-box:fill-box;transform-origin:center bottom;animation:welcome-pin-bob 2.2s ease-in-out infinite}
+@keyframes welcome-pin-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.welcome-pin-ring{transform-box:fill-box;transform-origin:center;animation:welcome-ring 2.2s ease-out infinite}
+@keyframes welcome-ring{0%{transform:scale(.65);opacity:.6}85%,100%{transform:scale(1.8);opacity:0}}
+.welcome-availability{
+  display:inline-flex;align-items:center;gap:6px;margin-left:auto;
+  color:var(--pk-success);font-size:.72rem;white-space:nowrap
+}
+.welcome-availability-dot{width:8px;height:8px;border-radius:50%;background:var(--pk-success)}
+@media(prefers-reduced-motion:reduce){
+  .welcome-car,.welcome-road-markings,.welcome-pin,.welcome-pin-ring{animation:none}
+  .welcome-pin-ring{opacity:0}
+}
+
+.welcome-motion-control{
+  display:grid;place-items:center;flex:0 0 28px;height:28px;
+  border:0;border-radius:50%;background:var(--pk-ivory);color:var(--pk-brown);
+  padding:0;cursor:pointer
+}
+.welcome-motion-control:hover{background:var(--pk-sand)}
+.welcome-motion-control:focus-visible{outline:2px solid var(--pk-brown);outline-offset:2px}
+.motion-paused .welcome-car,.motion-paused .welcome-road-markings,
+.motion-paused .welcome-pin,.motion-paused .welcome-pin-ring{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){
+  .welcome-motion-control{display:none}
 }

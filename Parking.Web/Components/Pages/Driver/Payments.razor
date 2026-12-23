@@ -1,8 +1,96 @@
 @page "/driver/payments"
 @attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.Security.Claims
+@using Parking.Data.Entities
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject AuthenticationStateProvider Auth
+@inject IPaymentService PaymentService
 
 <PageTitle>Payments and receipts</PageTitle>
+<div class="pk-page-header">
+    <div><h1>Payments and receipts</h1><p class="pk-page-description">Review your payments and open your receipts.</p></div>
+</div>
 
-<div class="pk-page-header"><h1>Payments and receipts</h1></div>
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+<section class="pk-card pk-section">
+    <h2>Payment history</h2>
+    @if (items is null)
+    {
+        <p class="muted">Loading payments...</p>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="pk-empty"><strong>No payments yet</strong><p>Your payment history and receipts will appear here.</p></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Reservation</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var item in items)
+                    {
+                        <tr>
+                            <td>@item.ReservationReference</td>
+                            <td class="text-nowrap">@item.AmountXaf.ToString("N0") XAF</td>
+                            <td><span class="pk-badge @StatusClass(item.Status)">@item.Status</span></td>
+                            <td>
+                                @if (item.Status == PaymentStatus.Pending)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy"
+                                            @onclick="() => RefreshAsync(item.Id)">Check status</button>
+                                }
+                                @if (item.ReceiptId is not null)
+                                {
+                                    <a class="btn btn-sm btn-outline-primary" href="@($"driver/receipts/{item.Id}")">View receipt</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
 
-<PagePlaceholder Title="Payments and receipts" Owner="Member 4" Requirements="FR-15, FR-16" Branch="feature/payments" Description="Simulated payment, payment history and printable receipts." />
+@code {
+    private static string StatusClass(PaymentStatus status) => status switch
+    {
+        PaymentStatus.Succeeded => "pk-badge--success",
+        PaymentStatus.Pending => "pk-badge--warning",
+        PaymentStatus.Failed => "pk-badge--danger",
+        _ => "pk-badge--neutral"
+    };
+
+    private string? userId;
+    private string? error;
+    private bool busy;
+    private IReadOnlyList<PaymentItem>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        items = userId is null ? [] : await PaymentService.ListAsync(userId);
+    }
+
+    private async Task RefreshAsync(Guid id)
+    {
+        if (userId is null || busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await PaymentService.RefreshAsync(userId, id);
+            items = await PaymentService.ListAsync(userId);
+        }
+        catch (Exception)
+        {
+            error = "The payment status could not be confirmed. Please try again later.";
+        }
+        finally { busy = false; }
+    }
+}

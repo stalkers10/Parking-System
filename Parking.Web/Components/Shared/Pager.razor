@@ -1,0 +1,24 @@
+@if (TotalPages > 1)
+{
+    <nav aria-label="Pagination">
+        <ul class="pagination">
+            <li class="page-item">
+                <button type="button" class="page-link" disabled="@(PageNumber <= 1)"
+                        @onclick="() => PageChanged.InvokeAsync(PageNumber - 1)">Previous</button>
+            </li>
+            <li class="page-item disabled">
+                <span class="page-link" aria-current="page">Page @PageNumber of @TotalPages</span>
+            </li>
+            <li class="page-item">
+                <button type="button" class="page-link" disabled="@(PageNumber >= TotalPages)"
+                        @onclick="() => PageChanged.InvokeAsync(PageNumber + 1)">Next</button>
+            </li>
+        </ul>
+    </nav>
+}
+
+@code {
+    [Parameter] public int PageNumber { get; set; } = 1;
+    [Parameter] public int TotalPages { get; set; }
+    [Parameter] public EventCallback<int> PageChanged { get; set; }
+}
