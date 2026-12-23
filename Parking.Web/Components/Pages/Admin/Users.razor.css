@@ -1,0 +1,12 @@
+/* On small screens each account becomes a labelled block, so role and access stay visible. */
+@media (max-width: 991.98px) {
+    .users-table, .users-table tbody { display: block; }
+    .users-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .users-table tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--pk-beige); }
+    .users-table td { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; justify-items: start; padding: 5px 0; border: 0; }
+    .users-table td::before { content: attr(data-label); color: var(--pk-muted); font-size: .85rem; }
+    .users-table td:empty { display: none; }
+    .users-table td > div { width: 100%; }
+    .users-table td > small { grid-column: 2; }
+    .users-table .btn, .users-table select { min-height: 40px; }
+}
