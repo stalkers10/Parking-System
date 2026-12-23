@@ -7,6 +7,13 @@ service interfaces in `Parking.Services`. Services use EF Core and
 `ApplicationDbContext` from `Parking.Data` to access SQL Server. Tests in
 `Parking.Tests` use an isolated SQLite database.
 
+## Member 1 modules
+
+| Module | Implementation | Requirement |
+|---|---|---|
+| Staff administration | Account list, staff creation, role changes and account locking | FR-02, FR-26 |
+| Vehicles | Drivers manage their own vehicles; licence plates are unique across all drivers | FR-05 |
+
 ## Member 4 modules
 
 | Module | Implementation | Requirement |

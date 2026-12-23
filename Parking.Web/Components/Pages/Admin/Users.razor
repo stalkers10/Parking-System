@@ -1,8 +1,273 @@
 @page "/admin/users"
 @attribute [Authorize(Roles = AppRoles.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject AuthenticationStateProvider Auth
+@inject IUserAdministrationService UserAdministration
+@inject ILogger<Users> Logger
 
 <PageTitle>Users and staff</PageTitle>
 
-<div class="pk-page-header"><h1>Users and staff</h1></div>
+<div class="pk-page-header">
+    <div><h1>Users and staff</h1><p class="pk-page-description">Create staff accounts and manage user roles and access.</p></div>
+    <button class="btn btn-outline-primary" @onclick="() => LoadAsync()" disabled="@busy">Refresh</button>
+</div>
 
-<PagePlaceholder Title="Users and staff" Owner="Member 1" Requirements="FR-02, FR-26" Branch="feature/staff-admin" Description="List users, create staff accounts with a role, change roles, lock or unlock accounts." />
+<section class="pk-card pk-section">
+    <h2>Create a staff account</h2>
+    <EditForm Model="newStaff" OnValidSubmit="CreateStaffAsync" FormName="create-staff">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="staff-name">Full name</label>
+                <InputText id="staff-name" autocomplete="off" class="form-control" @bind-Value="newStaff.FullName" />
+                <ValidationMessage For="() => newStaff.FullName" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="staff-email">Email</label>
+                <InputText id="staff-email" type="email" autocomplete="off" class="form-control" @bind-Value="newStaff.Email" />
+                <ValidationMessage For="() => newStaff.Email" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="staff-password">Temporary password</label>
+                <InputText id="staff-password" type="password" autocomplete="new-password" aria-describedby="staff-password-hint" class="form-control" @bind-Value="newStaff.Password" />
+                <div id="staff-password-hint" class="form-text">At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.</div>
+                <ValidationMessage For="() => newStaff.Password" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="staff-role">Role</label>
+                <InputSelect id="staff-role" class="form-select" @bind-Value="newStaff.Role">
+                    <option value="@AppRoles.Administrator">Administrator</option>
+                    <option value="@AppRoles.Manager">Parking manager</option>
+                    <option value="@AppRoles.Agent">Parking agent</option>
+                </InputSelect>
+            </div>
+            <div class="col-12">
+                <button class="btn btn-primary" type="submit" disabled="@busy">Create account</button>
+            </div>
+        </div>
+    </EditForm>
+</section>
+
+@if (message is not null)
+{
+    <div class="alert @(error ? "alert-danger" : "alert-success")" role="status">@message</div>
+}
+
+<section class="pk-card pk-section">
+    <h2>Accounts</h2>
+    <SearchBox Placeholder="Search by name or email" SearchRequested="SearchAsync" />
+    @if (page is null)
+    {
+        <p class="muted mt-3">@(busy ? "Loading accounts..." : "No accounts loaded.")</p>
+    }
+    else if (page.Items.Count == 0)
+    {
+        <div class="pk-empty mt-3"><strong>No matching accounts</strong><p>Try a different search.</p></div>
+    }
+    else
+    {
+        <table class="table align-middle mt-3 users-table" role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader">Name</th><th role="columnheader">Email</th><th role="columnheader">Role</th><th role="columnheader">Access</th><th role="columnheader">Actions</th></tr></thead>
+            <tbody role="rowgroup">
+                @foreach (var user in page.Items)
+                {
+                    var isSelf = user.Id == adminUserId;
+                    <tr @key="user.Id" role="row">
+                        <td role="cell" data-label="Name">@(string.IsNullOrWhiteSpace(user.FullName) ? "No name" : user.FullName)</td>
+                        <td role="cell" data-label="Email" class="text-break">@user.Email</td>
+                        <td role="cell" data-label="Role">
+                            @if (isSelf)
+                            {
+                                <span>@RoleLabel(roleSelections[user.Id]) <span class="muted">(you)</span></span>
+                            }
+                            else
+                            {
+                                <div class="d-flex gap-2">
+                                    <select class="form-select form-select-sm"
+                                            value="@roleSelections[user.Id]"
+                                            disabled="@busy"
+                                            aria-label="@($"Role for {user.Email}")"
+                                            @onchange="eventArgs => SetRoleSelection(user.Id, eventArgs.Value?.ToString())">
+                                        @foreach (var role in AssignableRoles)
+                                        {
+                                            <option value="@role">@RoleLabel(role)</option>
+                                        }
+                                    </select>
+                                    <button class="btn btn-sm btn-primary @(RoleChanged(user) ? "" : "invisible")" disabled="@busy"
+                                            aria-label="@($"Save role for {user.Email}")" @onclick="() => SaveRoleAsync(user)">Save</button>
+                                </div>
+                                @if (user.Roles.Count > 1)
+                                {
+                                    <small class="muted">Current roles: @string.Join(", ", user.Roles.Select(RoleLabel))</small>
+                                }
+                            }
+                        </td>
+                        <td role="cell" data-label="Access">
+                            <span class="pk-badge @(user.IsLockedOut ? "pk-badge--warning" : "pk-badge--success")">
+                                @(user.IsLockedOut ? "Locked" : "Active")
+                            </span>
+                        </td>
+                        <td role="cell" data-label="Actions">
+                            @if (user.IsLockedOut)
+                            {
+                                <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Unlock {user.Email}")" @onclick="() => SetLockedAsync(user, false)">Unlock</button>
+                            }
+                            else if (!isSelf)
+                            {
+                                <button class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Lock {user.Email}")" @onclick="() => locking = user">Lock</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span class="muted">@(page.TotalCount) @(page.TotalCount == 1 ? "account" : "accounts")</span>
+            <Pager PageNumber="@(page.PageNumber)" TotalPages="@(page.TotalPages)" PageChanged="LoadAsync" />
+        </div>
+    }
+</section>
+
+<ConfirmDialog Visible="@(locking is not null)" Title="Lock account"
+               Message="@($"Lock {locking?.Email}? They cannot log in until you unlock the account, and open sessions end within 30 minutes.")"
+               ConfirmText="Lock account" Responded="ConfirmLockAsync" />
+
+@code {
+    private static readonly string[] AssignableRoles =
+        [AppRoles.Administrator, AppRoles.Manager, AppRoles.Agent, AppRoles.Driver];
+
+    private string? adminUserId;
+    private string search = "";
+    private string? message;
+    private bool error;
+    private bool busy;
+    private PagedResult<UserAdminItem>? page;
+    private UserAdminItem? locking;
+    private NewStaffModel newStaff = new();
+    private Dictionary<string, string> roleSelections = new();
+
+    private void SetRoleSelection(string userId, string? role)
+    {
+        if (!string.IsNullOrWhiteSpace(role))
+            roleSelections[userId] = role;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        adminUserId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await LoadAsync();
+    }
+
+    private Task SearchAsync(string value)
+    {
+        search = value;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync(int pageNumber = 1)
+    {
+        if (adminUserId is null) return;
+        busy = true;
+        try
+        {
+            page = await UserAdministration.ListAsync(adminUserId, search, pageNumber, 10);
+            roleSelections = page.Items.ToDictionary(
+                user => user.Id, user => user.Roles.FirstOrDefault() ?? AppRoles.Driver);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading accounts failed");
+            error = true;
+            message = "Accounts could not be loaded. Select Refresh to try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task CreateStaffAsync() => RunAsync(async adminId =>
+    {
+        await UserAdministration.CreateStaffAsync(adminId,
+            new CreateStaffRequest(newStaff.Email, newStaff.FullName, newStaff.Password, newStaff.Role));
+        var email = newStaff.Email;
+        newStaff = new();
+        return $"Staff account created for {email}.";
+    });
+
+    private Task SaveRoleAsync(UserAdminItem user) => RunAsync(async adminId =>
+    {
+        await UserAdministration.SetRoleAsync(adminId, user.Id, roleSelections[user.Id]);
+        return $"{user.Email} is now {RoleLabel(roleSelections[user.Id]).ToLowerInvariant()}.";
+    });
+
+    private async Task ConfirmLockAsync(bool confirmed)
+    {
+        var user = locking;
+        locking = null;
+        if (confirmed && user is not null) await SetLockedAsync(user, true);
+    }
+
+    private Task SetLockedAsync(UserAdminItem user, bool locked) => RunAsync(async adminId =>
+    {
+        await UserAdministration.SetLockedAsync(adminId, user.Id, locked);
+        return locked ? $"Access locked for {user.Email}." : $"Access restored for {user.Email}.";
+    });
+
+    private async Task RunAsync(Func<string, Task<string>> action)
+    {
+        if (adminUserId is null || busy) return;
+        busy = true;
+        message = null;
+        try
+        {
+            message = await action(adminUserId);
+            error = false;
+            await LoadAsync(page?.PageNumber ?? 1);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            error = true;
+            message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Account action failed");
+            error = true;
+            message = "The action could not be completed. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private bool RoleChanged(UserAdminItem user) =>
+        user.Roles.Count != 1 || user.Roles[0] != roleSelections[user.Id];
+
+    private static string RoleLabel(string role) => role switch
+    {
+        AppRoles.Administrator => "Administrator",
+        AppRoles.Manager => "Parking manager",
+        AppRoles.Agent => "Parking agent",
+        _ => "Driver"
+    };
+
+    private sealed class NewStaffModel
+    {
+        [Required(ErrorMessage = "Enter the full name."), StringLength(100, MinimumLength = 2, ErrorMessage = "The full name must have 2 to 100 characters.")]
+        public string FullName { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter the email address."), EmailAddress(ErrorMessage = "Enter a valid email address, such as name@example.com."), StringLength(256, ErrorMessage = "The email address is too long.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a temporary password."), StringLength(100, MinimumLength = 8, ErrorMessage = "The password must have 8 to 100 characters.")]
+        public string Password { get; set; } = "";
+
+        [Required]
+        public string Role { get; set; } = AppRoles.Agent;
+    }
+}

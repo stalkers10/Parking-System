@@ -1,8 +1,191 @@
 @page "/driver/vehicles"
 @attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Parking.Data.Entities
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject AuthenticationStateProvider Auth
+@inject IVehicleService VehicleService
+@inject ILogger<Vehicles> Logger
 
 <PageTitle>My vehicles</PageTitle>
 
-<div class="pk-page-header"><h1>My vehicles</h1></div>
+<div class="pk-page-header">
+    <div><h1>My vehicles</h1><p class="pk-page-description">Register the vehicles you want to park.</p></div>
+</div>
 
-<PagePlaceholder Title="My vehicles" Owner="Member 1" Requirements="FR-05" Branch="feature/vehicles" Description="Manage your vehicles: licence plate and type." />
+<section class="pk-card pk-section">
+    <h2>@(editingId is null ? "Add a vehicle" : "Edit vehicle")</h2>
+    <EditForm Model="form" OnValidSubmit="SaveAsync" FormName="vehicle">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="vehicle-plate">Licence plate</label>
+                <InputText @ref="plateInput" id="vehicle-plate" class="form-control" autocomplete="off" autocapitalize="characters" aria-describedby="vehicle-plate-hint" @bind-Value="form.Plate" />
+                <div id="vehicle-plate-hint" class="form-text">Spaces and hyphens are ignored.</div>
+                <ValidationMessage For="() => form.Plate" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="vehicle-type">Type</label>
+                <InputSelect id="vehicle-type" class="form-select" @bind-Value="form.Type">
+                    @foreach (var type in Enum.GetValues<VehicleType>())
+                    {
+                        <option value="@type">@TypeLabel(type)</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-12 d-flex gap-2">
+                <button class="btn btn-primary" type="submit" disabled="@busy">@(editingId is null ? "Add vehicle" : "Save changes")</button>
+                @if (editingId is not null)
+                {
+                    <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="ResetForm">Cancel</button>
+                }
+            </div>
+        </div>
+    </EditForm>
+</section>
+
+@if (message is not null)
+{
+    <div class="alert @(error ? "alert-danger" : "alert-success")" role="status">@message</div>
+}
+
+<section class="pk-card pk-section">
+    <h2>Registered vehicles</h2>
+    @if (items is null)
+    {
+        <p class="muted">@(error ? "No vehicles loaded." : "Loading vehicles...")</p>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="pk-empty"><strong>No vehicles yet</strong><p>Add your first vehicle above.</p></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Licence plate</th><th>Type</th><th>Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var item in items)
+                    {
+                        <tr @key="item.Id">
+                            <td>@item.Plate</td>
+                            <td>@TypeLabel(item.Type)</td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Edit {item.Plate}")" @onclick="() => EditAsync(item)">Edit</button>
+                                <button class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Delete {item.Plate}")" @onclick="() => deleting = item">Delete</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<ConfirmDialog Visible="@(deleting is not null)" Title="Delete vehicle" Message="@($"Delete {deleting?.Plate} from your vehicles?")"
+               ConfirmText="Delete vehicle" Responded="DeleteAsync" />
+
+@code {
+    private string? userId;
+    private string? message;
+    private bool error;
+    private bool busy;
+    private int? editingId;
+    private VehicleItem? deleting;
+    private IReadOnlyList<VehicleItem>? items;
+    private VehicleModel form = new();
+    private InputText? plateInput;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        try
+        {
+            items = await VehicleService.ListAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading vehicles failed");
+            error = true;
+            message = "Your vehicles could not be loaded. Reload the page to try again.";
+        }
+    }
+
+    private async Task EditAsync(VehicleItem item)
+    {
+        editingId = item.Id;
+        form = new() { Plate = item.Plate, Type = item.Type };
+        message = null;
+        // The form sits above the list and can be off-screen on a phone.
+        if (plateInput?.Element is { } input) await input.FocusAsync();
+    }
+
+    private void ResetForm()
+    {
+        editingId = null;
+        form = new();
+    }
+
+    private Task SaveAsync() => RunAsync(async owner =>
+    {
+        if (editingId is int id) await VehicleService.UpdateAsync(owner, id, form.Plate, form.Type);
+        else await VehicleService.AddAsync(owner, form.Plate, form.Type);
+        ResetForm();
+        return "Vehicle saved.";
+    });
+
+    private async Task DeleteAsync(bool confirmed)
+    {
+        var item = deleting;
+        deleting = null;
+        if (!confirmed || item is null) return;
+        await RunAsync(async owner =>
+        {
+            await VehicleService.DeleteAsync(owner, item.Id);
+            if (editingId == item.Id) ResetForm();
+            return $"{item.Plate} deleted.";
+        });
+    }
+
+    private async Task RunAsync(Func<string, Task<string>> action)
+    {
+        if (userId is null || busy) return;
+        busy = true;
+        message = null;
+        try
+        {
+            message = await action(userId);
+            error = false;
+            items = await VehicleService.ListAsync(userId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            error = true;
+            message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Vehicle action failed");
+            error = true;
+            message = "The action could not be completed. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string TypeLabel(VehicleType type) =>
+        type == VehicleType.DisabledAccess ? "Disabled access" : type.ToString();
+
+    private sealed class VehicleModel
+    {
+        [Required(ErrorMessage = "Enter the licence plate."), StringLength(20, ErrorMessage = "The licence plate is too long.")]
+        public string Plate { get; set; } = "";
+
+        public VehicleType Type { get; set; }
+    }
+}
