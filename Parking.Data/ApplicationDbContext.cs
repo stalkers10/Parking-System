@@ -11,6 +11,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<Refund> Refunds => Set<Refund>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -38,6 +39,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             entity.HasOne(x => x.Payment).WithMany().HasForeignKey(x => x.PaymentId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => x.PaymentId).IsUnique();
+        });
+
+        builder.Entity<Vehicle>(entity =>
+        {
+            entity.Property(x => x.Plate).HasMaxLength(15).IsRequired();
+            entity.HasIndex(x => x.Plate).IsUnique();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId);
         });
 
         builder.Entity<Notification>(entity =>
