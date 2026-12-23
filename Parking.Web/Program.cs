@@ -29,7 +29,7 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    await IdentitySeeder.SeedAsync(scope.ServiceProvider);
+    await IdentitySeeder.SeedAsync(scope.ServiceProvider, includeTestAccounts: app.Environment.IsDevelopment());
 }
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

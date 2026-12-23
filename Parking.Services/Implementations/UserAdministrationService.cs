@@ -23,7 +23,7 @@ public sealed class UserAdministrationService(
         string adminUserId, string? search, int pageNumber, int pageSize,
         CancellationToken cancellationToken = default)
     {
-        await EnsureAdministratorAsync(adminUserId);
+        await EnsureAdministratorAsync(adminUserId, cancellationToken);
         ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
         if (pageSize is < 1 or > 100)
             throw new ArgumentOutOfRangeException(nameof(pageSize), "Page size must be between 1 and 100.");
@@ -56,12 +56,23 @@ public sealed class UserAdministrationService(
         return new PagedResult<UserAdminItem>(items, page.TotalCount, page.PageNumber, page.PageSize);
     }
 
+    public async Task<IReadOnlyDictionary<string, int>> CountByRoleAsync(
+        string adminUserId, CancellationToken cancellationToken = default)
+    {
+        await EnsureAdministratorAsync(adminUserId, cancellationToken);
+        return await (from userRole in context.UserRoles
+                      join role in context.Roles on userRole.RoleId equals role.Id
+                      group userRole by role.Name! into roleGroup
+                      select new { Role = roleGroup.Key, Count = roleGroup.Count() })
+            .ToDictionaryAsync(x => x.Role, x => x.Count, cancellationToken);
+    }
+
     public async Task CreateStaffAsync(
         string adminUserId, CreateStaffRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await EnsureAdministratorAsync(adminUserId);
+        await EnsureAdministratorAsync(adminUserId, cancellationToken);
 
         var email = request.Email.Trim();
         var fullName = request.FullName.Trim();
@@ -89,7 +100,7 @@ public sealed class UserAdministrationService(
         string adminUserId, string userId, string role,
         CancellationToken cancellationToken = default)
     {
-        await EnsureAdministratorAsync(adminUserId);
+        await EnsureAdministratorAsync(adminUserId, cancellationToken);
         if (!AssignableRoles.Contains(role, StringComparer.Ordinal))
             throw new ArgumentException("Choose a valid account role.", nameof(role));
         if (!await roleManager.RoleExistsAsync(role))
@@ -101,10 +112,6 @@ public sealed class UserAdministrationService(
             ?? throw new KeyNotFoundException("User not found.");
         var currentRoles = await userManager.GetRolesAsync(user);
         if (currentRoles.Count == 1 && currentRoles[0] == role) return;
-        if (currentRoles.Contains(AppRoles.Administrator, StringComparer.Ordinal) &&
-            role != AppRoles.Administrator &&
-            !await HasOtherActiveAdministratorAsync(user))
-            throw new InvalidOperationException("The last active administrator cannot be demoted.");
 
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         EnsureSucceeded(await userManager.RemoveFromRolesAsync(user, currentRoles), "The existing roles could not be removed");
@@ -117,15 +124,12 @@ public sealed class UserAdministrationService(
         string adminUserId, string userId, bool locked,
         CancellationToken cancellationToken = default)
     {
-        await EnsureAdministratorAsync(adminUserId);
+        await EnsureAdministratorAsync(adminUserId, cancellationToken);
         if (adminUserId == userId && locked)
             throw new InvalidOperationException("You cannot lock your own account.");
 
         var user = await userManager.FindByIdAsync(userId)
             ?? throw new KeyNotFoundException("User not found.");
-        if (locked && await userManager.IsInRoleAsync(user, AppRoles.Administrator) &&
-            !await HasOtherActiveAdministratorAsync(user))
-            throw new InvalidOperationException("The last active administrator cannot be locked.");
 
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         EnsureSucceeded(await userManager.SetLockoutEnabledAsync(user, true), "Account lockout could not be enabled");
@@ -136,23 +140,29 @@ public sealed class UserAdministrationService(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task EnsureAdministratorAsync(string adminUserId)
+    public async Task ResetPasswordAsync(
+        string adminUserId, string userId, string newPassword,
+        CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(adminUserId);
-        if (user is null || !await userManager.IsInRoleAsync(user, AppRoles.Administrator))
-            throw new UnauthorizedAccessException("Administrator access is required.");
+        await EnsureAdministratorAsync(adminUserId, cancellationToken);
+        if (adminUserId == userId)
+            throw new InvalidOperationException("Change your own password from your profile.");
+
+        var user = await userManager.FindByIdAsync(userId)
+            ?? throw new KeyNotFoundException("User not found.");
+
+        // Both calls also replace the security stamp, which ends the user's open sessions.
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        EnsureSucceeded(await userManager.RemovePasswordAsync(user), "The old password could not be removed");
+        EnsureSucceeded(await userManager.AddPasswordAsync(user, newPassword), "The password could not be reset");
+        await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task<bool> HasOtherActiveAdministratorAsync(ApplicationUser user)
+    private async Task EnsureAdministratorAsync(string adminUserId, CancellationToken cancellationToken)
     {
-        var administrators = await userManager.GetUsersInRoleAsync(AppRoles.Administrator);
-        foreach (var administrator in administrators)
-        {
-            if (administrator.Id != user.Id && !await userManager.IsLockedOutAsync(administrator))
-                return true;
-        }
-
-        return false;
+        // The context lives as long as the open page; drop what it remembers so each action sees current data.
+        context.ChangeTracker.Clear();
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
     }
 
     private static void EnsureSucceeded(IdentityResult result, string message)

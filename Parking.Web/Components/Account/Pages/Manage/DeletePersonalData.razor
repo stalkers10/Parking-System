@@ -2,6 +2,7 @@
 
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
 @using Parking.Data
 @using Parking.Data.Entities
 
@@ -76,7 +77,25 @@
             return;
         }
 
-        var result = await UserManager.DeleteAsync(user);
+        if ((await UserManager.GetRolesAsync(user)).Any(role => role != AppRoles.Driver))
+        {
+            message = "Error: Staff accounts cannot be deleted here. Ask an administrator to lock the account.";
+            return;
+        }
+
+        IdentityResult result;
+        try
+        {
+            result = await UserManager.DeleteAsync(user);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Payments reference the account and must be kept.
+            Logger.LogWarning(ex, "Account could not be deleted.");
+            message = "Error: This account cannot be deleted because it has payment records.";
+            return;
+        }
+
         if (!result.Succeeded)
         {
             throw new InvalidOperationException("Unexpected error occurred deleting user.");

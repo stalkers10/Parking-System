@@ -33,7 +33,7 @@
             <div class="col-md-6">
                 <label class="form-label" for="staff-password">Temporary password</label>
                 <InputText id="staff-password" type="password" autocomplete="new-password" aria-describedby="staff-password-hint" class="form-control" @bind-Value="newStaff.Password" />
-                <div id="staff-password-hint" class="form-text">At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.</div>
+                <div id="staff-password-hint" class="form-text">@PasswordHint</div>
                 <ValidationMessage For="() => newStaff.Password" />
             </div>
             <div class="col-md-6">
@@ -58,6 +58,20 @@
 
 <section class="pk-card pk-section">
     <h2>Accounts</h2>
+    @if (resetting is not null)
+    {
+        <EditForm Model="resetForm" OnValidSubmit="ResetPasswordAsync" FormName="reset-password" class="mb-3">
+            <DataAnnotationsValidator />
+            <label class="form-label text-break" for="reset-password">New temporary password for @resetting.Email</label>
+            <div class="d-flex flex-wrap gap-2">
+                <InputText @ref="resetInput" id="reset-password" type="password" autocomplete="new-password" aria-describedby="reset-password-hint" class="form-control w-auto flex-grow-1" @bind-Value="resetForm.Password" />
+                <button class="btn btn-primary" type="submit" disabled="@busy">Reset password</button>
+                <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => resetting = null">Cancel</button>
+            </div>
+            <div id="reset-password-hint" class="form-text">@PasswordHint Their open sessions end within 30 minutes.</div>
+            <ValidationMessage For="() => resetForm.Password" />
+        </EditForm>
+    }
     <SearchBox Placeholder="Search by name or email" SearchRequested="SearchAsync" />
     @if (page is null)
     {
@@ -111,13 +125,19 @@
                             </span>
                         </td>
                         <td role="cell" data-label="Actions">
-                            @if (user.IsLockedOut)
+                            @if (!isSelf)
                             {
-                                <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Unlock {user.Email}")" @onclick="() => SetLockedAsync(user, false)">Unlock</button>
-                            }
-                            else if (!isSelf)
-                            {
-                                <button class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Lock {user.Email}")" @onclick="() => locking = user">Lock</button>
+                                <div class="d-flex gap-2">
+                                    @if (user.IsLockedOut)
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Unlock {user.Email}")" @onclick="() => SetLockedAsync(user, false)">Unlock</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Lock {user.Email}")" @onclick="() => locking = user">Lock</button>
+                                    }
+                                    <button class="btn btn-sm btn-outline-primary text-nowrap" disabled="@busy" aria-label="@($"Reset password for {user.Email}")" @onclick="() => StartReset(user)">Reset password</button>
+                                </div>
                             }
                         </td>
                     </tr>
@@ -139,6 +159,9 @@
     private static readonly string[] AssignableRoles =
         [AppRoles.Administrator, AppRoles.Manager, AppRoles.Agent, AppRoles.Driver];
 
+    private const string PasswordHint =
+        "At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.";
+
     private string? adminUserId;
     private string search = "";
     private string? message;
@@ -146,6 +169,10 @@
     private bool busy;
     private PagedResult<UserAdminItem>? page;
     private UserAdminItem? locking;
+    private UserAdminItem? resetting;
+    private ResetPasswordModel resetForm = new();
+    private InputText? resetInput;
+    private bool focusReset;
     private NewStaffModel newStaff = new();
     private Dictionary<string, string> roleSelections = new();
 
@@ -217,6 +244,29 @@
         return locked ? $"Access locked for {user.Email}." : $"Access restored for {user.Email}.";
     });
 
+    private void StartReset(UserAdminItem user)
+    {
+        resetting = user;
+        resetForm = new();
+        message = null;
+        focusReset = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusReset || resetInput?.Element is not { } input) return;
+        focusReset = false;
+        await input.FocusAsync();
+    }
+
+    private Task ResetPasswordAsync() => RunAsync(async adminId =>
+    {
+        var user = resetting!;
+        await UserAdministration.ResetPasswordAsync(adminId, user.Id, resetForm.Password);
+        resetting = null;
+        return $"Password reset for {user.Email}. Give them the temporary password privately.";
+    });
+
     private async Task RunAsync(Func<string, Task<string>> action)
     {
         if (adminUserId is null || busy) return;
@@ -255,6 +305,12 @@
         AppRoles.Agent => "Parking agent",
         _ => "Driver"
     };
+
+    private sealed class ResetPasswordModel
+    {
+        [Required(ErrorMessage = "Enter a temporary password."), StringLength(100, MinimumLength = 8, ErrorMessage = "The password must have 8 to 100 characters.")]
+        public string Password { get; set; } = "";
+    }
 
     private sealed class NewStaffModel
     {

@@ -126,7 +126,7 @@ dotnet test
 
 ## Test accounts
 
-Created by the seeder on every start if missing. Local development only; change these passwords in any shared environment.
+Created by the seeder on start if missing, only when `ASPNETCORE_ENVIRONMENT` is `Development`. Other environments get the roles but no accounts, so the first administrator must be created by hand.
 
 | Role | Email | Password |
 |---|---|---|

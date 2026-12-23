@@ -24,6 +24,11 @@
         <DataAnnotationsValidator />
         <ValidationSummary class="text-danger" role="alert" />
         <div class="account-field">
+            <label for="Input.FullName" class="form-label">Full name</label>
+            <InputText @bind-Value="Input.FullName" id="Input.FullName" class="form-control" autocomplete="name" aria-required="true" placeholder="Your first and last name" />
+            <ValidationMessage For="() => Input.FullName" class="text-danger" />
+        </div>
+        <div class="account-field">
             <label for="Input.Email" class="form-label">Email address</label>
             <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
             <ValidationMessage For="() => Input.Email" class="text-danger" />
@@ -40,7 +45,6 @@
         </div>
         <button type="submit" class="btn btn-primary account-submit">Create account</button>
     </EditForm>
-    <ExternalLoginPicker HideWhenEmpty="true" />
     <p class="account-switch">Already have an account? <a href="Account/Login">Log in</a></p>
 </AccountShell>
 
@@ -63,6 +67,7 @@
     public async Task RegisterUser(EditContext editContext)
     {
         var user = CreateUser();
+        user.FullName = Input.FullName.Trim();
 
         await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
         var emailStore = GetEmailStore();
@@ -76,7 +81,7 @@
         }
 
         Logger.LogInformation("User created a new account with password.");
-        await UserManager.AddToRoleAsync(user, "Driver");
+        await UserManager.AddToRoleAsync(user, AppRoles.Driver);
 
         var userId = await UserManager.GetUserIdAsync(user);
         var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
@@ -124,13 +129,18 @@
 
     private sealed class InputModel
     {
+        [Required(ErrorMessage = "Enter your full name.")]
+        [StringLength(100, MinimumLength = 2, ErrorMessage = "Your full name must have 2 to 100 characters.")]
+        [Display(Name = "Full name")]
+        public string FullName { get; set; } = "";
+
         [Required]
         [EmailAddress]
         [Display(Name = "Email")]
         public string Email { get; set; } = "";
 
         [Required]
-        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at max {1} characters long.", MinimumLength = 6)]
+        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at max {1} characters long.", MinimumLength = 8)]
         [DataType(DataType.Password)]
         [Display(Name = "Password")]
         public string Password { get; set; } = "";

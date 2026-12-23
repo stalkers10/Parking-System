@@ -57,7 +57,7 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
     public async Task<IReadOnlyList<RefundItem>> ListForAdminAsync(string adminUserId, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        await RequireAdminAsync(context, adminUserId, cancellationToken);
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
         var refunds = await context.Refunds.AsNoTracking().Include(x => x.Payment)
             .OrderBy(x => x.Status == RefundStatus.AwaitingApproval ? 0 : 1)
             .ThenByDescending(x => x.RequestedAtUtc).ToListAsync(cancellationToken);
@@ -67,7 +67,7 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
     public async Task ApproveAsync(string adminUserId, Guid refundId, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        await RequireAdminAsync(context, adminUserId, cancellationToken);
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
         var refund = await context.Refunds.Include(x => x.Payment).SingleOrDefaultAsync(x => x.Id == refundId, cancellationToken)
             ?? throw new KeyNotFoundException("Refund not found.");
         if (refund.Status != RefundStatus.AwaitingApproval)
@@ -98,7 +98,7 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
     public async Task RejectAsync(string adminUserId, Guid refundId, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        await RequireAdminAsync(context, adminUserId, cancellationToken);
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
         var refund = await context.Refunds.SingleOrDefaultAsync(x => x.Id == refundId, cancellationToken)
             ?? throw new KeyNotFoundException("Refund not found.");
         if (refund.Status != RefundStatus.AwaitingApproval)
@@ -134,15 +134,6 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
         else if (string.Equals(transaction.Status, "FAILED", StringComparison.OrdinalIgnoreCase))
             refund.Status = RefundStatus.ReviewRequired;
         await context.SaveChangesAsync(cancellationToken);
-    }
-
-    private static async Task RequireAdminAsync(ApplicationDbContext context, string userId, CancellationToken cancellationToken)
-    {
-        var isAdmin = await (from userRole in context.UserRoles
-                             join role in context.Roles on userRole.RoleId equals role.Id
-                             where userRole.UserId == userId && role.NormalizedName == "ADMINISTRATOR"
-                             select userRole).AnyAsync(cancellationToken);
-        if (!isAdmin) throw new UnauthorizedAccessException("Administrator approval is required.");
     }
 
     private static RefundItem Map(Refund x) => new(x.Id, x.Payment.ReservationReference, x.Payment.UserId,
