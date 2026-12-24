@@ -11,13 +11,11 @@
             </svg>
         </div>
         <div class="account-intro-copy">
-            <p class="account-eyebrow">Parking workspace</p>
-            <h2>Parking, made simple.</h2>
+            <p class="account-tagline">Parking, made simple.</p>
             <p>Find a space, manage reservations and keep your parking activity in one place.</p>
         </div>
     </aside>
     <section class="account-form-panel">
-        <p class="account-eyebrow">@Eyebrow</p>
         <h1>@Title</h1>
         <p class="account-description">@Description</p>
         @ChildContent
@@ -25,7 +23,6 @@
 </div>
 
 @code {
-    [Parameter, EditorRequired] public string Eyebrow { get; set; } = "";
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public string Description { get; set; } = "";
     [Parameter] public RenderFragment? ChildContent { get; set; }

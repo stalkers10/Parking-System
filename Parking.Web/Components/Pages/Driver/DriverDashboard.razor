@@ -5,12 +5,13 @@
 @inject AuthenticationStateProvider Auth
 @inject IVehicleService VehicleService
 @inject INotificationService NotificationService
+@inject IPaymentService PaymentService
 @inject ILogger<DriverDashboard> Logger
 
 <PageTitle>My dashboard</PageTitle>
 
 <div class="pk-page-header">
-    <div><h1>My dashboard</h1><p class="pk-page-description">Your vehicles and latest updates.</p></div>
+    <div><h1>My dashboard</h1><p class="pk-page-description">Your vehicles, updates and payments.</p></div>
 </div>
 
 @if (error)
@@ -18,23 +19,16 @@
     <div class="alert alert-danger" role="alert">Your dashboard could not be loaded. Reload the page to try again.</div>
 }
 
-<div class="pk-grid mb-4">
-    <StatCard Title="My vehicles" Value="@(vehicles?.ToString("N0") ?? "—")" Hint="Registered vehicles" />
-    <StatCard Title="Notifications" Value="@(unread?.ToString("N0") ?? "—")" Hint="Unread" />
+<div class="pk-grid">
+    <StatCard Title="My vehicles" Value="@(vehicles?.ToString("N0") ?? "—")" Hint="Registered for parking" Href="driver/vehicles" />
+    <StatCard Title="Notifications" Value="@(unread?.ToString("N0") ?? "—")" Hint="Unread" Href="notifications" />
+    <StatCard Title="Payments and receipts" Value="@(payments?.ToString("N0") ?? "—")" Hint="All your payments" Href="driver/payments" />
 </div>
-
-<section class="pk-card pk-section">
-    <h2>Shortcuts</h2>
-    <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-outline-primary" href="driver/vehicles">Manage my vehicles</a>
-        <a class="btn btn-outline-primary" href="driver/payments">Payments and receipts</a>
-        <a class="btn btn-outline-primary" href="notifications">Read notifications</a>
-    </div>
-</section>
 
 @code {
     private int? vehicles;
     private int? unread;
+    private int? payments;
     private bool error;
 
     protected override async Task OnInitializedAsync()
@@ -45,6 +39,7 @@
         {
             vehicles = (await VehicleService.ListAsync(userId)).Count;
             unread = await NotificationService.UnreadCountAsync(userId);
+            payments = (await PaymentService.ListAsync(userId, 1, 1)).TotalCount;
         }
         catch (Exception ex)
         {

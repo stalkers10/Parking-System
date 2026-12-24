@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Parking.Data;
 using Parking.Data.Entities;
+using Parking.Services.Extensions;
 using Parking.Services.Interfaces;
 using Parking.Services.Models;
 
@@ -27,14 +28,15 @@ public sealed class NotificationService(IDbContextFactory<ApplicationDbContext> 
         Changed?.Invoke();
     }
 
-    public async Task<IReadOnlyList<NotificationItem>> ListAsync(string userId, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<NotificationItem>> ListAsync(string userId, int pageNumber, int pageSize,
+        CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
         var now = clock.GetUtcNow().UtcDateTime;
         return await context.Notifications.AsNoTracking().Where(x => x.UserId == userId && (x.AvailableAtUtc == null || x.AvailableAtUtc <= now))
             .OrderByDescending(x => x.AvailableAtUtc ?? x.CreatedAtUtc).ThenByDescending(x => x.Id)
             .Select(x => new NotificationItem(x.Id, x.Message, x.AvailableAtUtc ?? x.CreatedAtUtc, x.ReadAtUtc))
-            .ToListAsync(cancellationToken);
+            .ToPagedResultAsync(pageNumber, pageSize, cancellationToken);
     }
 
     public async Task<int> UnreadCountAsync(string userId, CancellationToken cancellationToken = default)
@@ -99,6 +101,16 @@ public sealed class NotificationService(IDbContextFactory<ApplicationDbContext> 
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
         if (reference.Length > 100) throw new ArgumentException("Reservation reference is too long.", nameof(reference));
         return $"reservation:{reference}:{type}";
+    }
+
+    public async Task MarkAllReadAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var now = clock.GetUtcNow().UtcDateTime;
+        await context.Notifications
+            .Where(x => x.UserId == userId && x.ReadAtUtc == null && (x.AvailableAtUtc == null || x.AvailableAtUtc <= now))
+            .ExecuteUpdateAsync(x => x.SetProperty(n => n.ReadAtUtc, now), cancellationToken);
+        Changed?.Invoke();
     }
 
     public async Task MarkReadAsync(string userId, int notificationId, CancellationToken cancellationToken = default)

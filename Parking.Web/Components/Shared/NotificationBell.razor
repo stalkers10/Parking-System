@@ -4,6 +4,7 @@
 @inject AuthenticationStateProvider Auth
 @inject INotificationService Notifications
 @inject NavigationManager Navigation
+@inject ILogger<NotificationBell> Logger
 
 <a href="notifications" class="pk-bell" title="Notifications" aria-label="@($"Notifications, {unread} unread")">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -52,9 +53,17 @@
 
     private async Task RefreshAsync()
     {
-        var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var count = userId is null ? 0 : await Notifications.UnreadCountAsync(userId);
-        if (!disposed) unread = count;
+        try
+        {
+            var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var count = userId is null ? 0 : await Notifications.UnreadCountAsync(userId);
+            if (!disposed) unread = count;
+        }
+        catch (Exception ex)
+        {
+            // Keep the last count and try again at the next tick.
+            Logger.LogWarning(ex, "The unread notification count could not be loaded");
+        }
     }
 
     private void OnChanged() => _ = InvokeAsync(async () =>

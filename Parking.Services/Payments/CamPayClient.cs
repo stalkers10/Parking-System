@@ -9,6 +9,9 @@ public sealed class CamPayOptions
     public bool Live { get; set; }
     public string AppUsername { get; set; } = "";
     public string AppPassword { get; set; } = "";
+
+    // Longer than any CamPay call can last: a token request and a money request of 30 seconds each.
+    public static readonly TimeSpan InterruptedAfter = TimeSpan.FromMinutes(5);
 }
 
 public sealed record CamPayTransaction(
@@ -28,7 +31,7 @@ public interface ICamPayClient
 public sealed class CamPayClient(HttpClient http, CamPayOptions options) : ICamPayClient
 {
     private sealed record TokenResponse(string Token);
-    private sealed record CollectResponse(string Reference);
+    private sealed record SubmitResponse(string Reference);
 
     private async Task<string> GetTokenAsync(CancellationToken cancellationToken)
     {
@@ -43,48 +46,33 @@ public sealed class CamPayClient(HttpClient http, CamPayOptions options) : ICamP
             : throw new HttpRequestException("CamPay returned no token.");
     }
 
-    public async Task<string> CollectAsync(int amountXaf, string phone, string externalReference, CancellationToken cancellationToken)
+    public Task<string> CollectAsync(int amountXaf, string phone, string externalReference, CancellationToken cancellationToken) =>
+        SubmitAsync("api/collect/", "from", "Parking reservation", amountXaf, phone, externalReference, cancellationToken);
+
+    public Task<string> WithdrawAsync(int amountXaf, string phone, string externalReference, CancellationToken cancellationToken) =>
+        SubmitAsync("api/withdraw/", "to", "Parking refund", amountXaf, phone, externalReference, cancellationToken);
+
+    private async Task<string> SubmitAsync(string path, string phoneField, string description,
+        int amountXaf, string phone, string externalReference, CancellationToken cancellationToken)
     {
         var token = await GetTokenAsync(cancellationToken);
-        using var request = new HttpRequestMessage(HttpMethod.Post, "api/collect/")
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
-            Content = JsonContent.Create(new
+            Content = JsonContent.Create(new Dictionary<string, string>
             {
-                amount = amountXaf.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                currency = "XAF",
-                from = phone,
-                description = "Parking reservation",
-                external_reference = externalReference
+                ["amount"] = amountXaf.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["currency"] = "XAF",
+                [phoneField] = phone,
+                ["description"] = description,
+                ["external_reference"] = externalReference
             })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Token", token);
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<CollectResponse>(cancellationToken);
+        var result = await response.Content.ReadFromJsonAsync<SubmitResponse>(cancellationToken);
         return !string.IsNullOrWhiteSpace(result?.Reference) ? result.Reference
             : throw new HttpRequestException("CamPay returned no transaction reference.");
-    }
-
-    public async Task<string> WithdrawAsync(int amountXaf, string phone, string externalReference, CancellationToken cancellationToken)
-    {
-        var token = await GetTokenAsync(cancellationToken);
-        using var request = new HttpRequestMessage(HttpMethod.Post, "api/withdraw/")
-        {
-            Content = JsonContent.Create(new
-            {
-                amount = amountXaf.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                currency = "XAF",
-                to = phone,
-                description = "Parking refund",
-                external_reference = externalReference
-            })
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Token", token);
-        using var response = await http.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<CollectResponse>(cancellationToken);
-        return !string.IsNullOrWhiteSpace(result?.Reference) ? result.Reference
-            : throw new HttpRequestException("CamPay returned no withdrawal reference.");
     }
 
     public async Task<CamPayTransaction> GetTransactionAsync(string reference, CancellationToken cancellationToken)

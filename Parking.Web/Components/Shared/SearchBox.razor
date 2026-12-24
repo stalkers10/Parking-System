@@ -1,7 +1,7 @@
-<form class="d-flex gap-2" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+<form class="pk-search" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
     <label class="visually-hidden" for="@inputId">@Placeholder</label>
     <input id="@inputId" class="form-control" placeholder="@Placeholder" @bind="searchText" />
-    <button type="submit" class="btn btn-primary">Search</button>
+    <button type="submit" class="btn btn-outline-primary">Search</button>
     <button type="button" class="btn btn-outline-secondary" @onclick="ClearAsync">Clear</button>
 </form>
 

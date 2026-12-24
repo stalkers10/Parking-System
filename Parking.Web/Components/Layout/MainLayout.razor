@@ -1,21 +1,29 @@
 @inherits LayoutComponentBase
 
 <div class="app-shell">
-    <button type="button" class="app-menu-backdrop" aria-label="Close navigation menu" tabindex="-1"></button>
-    <aside id="app-sidebar" class="app-sidebar">
-        <NavMenu />
-    </aside>
+    <AuthorizeView>
+        <button type="button" class="app-menu-backdrop" aria-label="Close navigation menu" tabindex="-1"></button>
+        <aside id="app-sidebar" class="app-sidebar">
+            <NavMenu />
+        </aside>
+    </AuthorizeView>
 
     <div class="app-main">
         <header class="app-topbar">
-            <button type="button" class="menu-toggle" aria-label="Toggle navigation menu"
-                    aria-controls="app-sidebar" aria-expanded="false">&#9776;</button>
-            <span class="topbar-title"><span class="topbar-title-full">Online Parking Reservation</span><span class="topbar-title-short">Parking System</span></span>
             <AuthorizeView>
                 <Authorized>
+                    <button type="button" class="menu-toggle" aria-label="Open navigation menu"
+                            aria-controls="app-sidebar" aria-expanded="false">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+                    </button>
+                    <span class="topbar-title">Parking Reservation System</span>
                     <NotificationBell />
-                    <span class="topbar-user">@context.User.Identity?.Name</span>
                 </Authorized>
+                <NotAuthorized>
+                    <a class="topbar-title topbar-brand" href=""><ParkingLogo /> Parking System</a>
+                    <a class="pk-top-link" href="Account/Login">Log in</a>
+                    <a class="pk-top-link" href="Account/Register">Register</a>
+                </NotAuthorized>
             </AuthorizeView>
         </header>
 

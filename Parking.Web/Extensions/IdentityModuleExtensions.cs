@@ -10,6 +10,10 @@ namespace Parking.Web.Extensions;
 
 public static class IdentityModuleExtensions
 {
+    // Must match options.Password below.
+    public const string PasswordHint =
+        "At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.";
+
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
@@ -43,8 +47,6 @@ public static class IdentityModuleExtensions
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddSignInManager()
             .AddDefaultTokenProviders();
-
-        services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 
         return services;
     }

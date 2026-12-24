@@ -11,6 +11,8 @@ public sealed class AlertService
 
     public void Show(AlertKind kind, string text)
     {
+        // The latest result replaces the previous one, so alerts never pile up.
+        messages.Clear();
         messages.Add(new AlertMessage(Guid.NewGuid(), kind, text));
         Changed?.Invoke();
     }

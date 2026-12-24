@@ -1,16 +1,24 @@
-<div class="pk-placeholder">
-    <span class="pk-tag">PLACEHOLDER</span>
+@inject IWebHostEnvironment Environment
+
+<div class="pk-empty">
+    <span class="pk-badge pk-badge--neutral">Coming soon</span>
     <h2 class="mt-2 mb-1">@Title</h2>
     @if (!string.IsNullOrWhiteSpace(Description))
     {
-        <p class="muted mb-0">@Description</p>
+        <p>@Description</p>
     }
-    <dl>
-        <dt>Owner</dt><dd>@Owner</dd>
-        <dt>Requirements</dt><dd>@Requirements</dd>
-        <dt>Branch</dt><dd><code>@Branch</code></dd>
-        <dt>To do</dt><dd>Delete this component from the page file and build the real screen there.</dd>
-    </dl>
+    @if (Environment.IsDevelopment())
+    {
+        <details class="mt-3">
+            <summary>Notes for the team</summary>
+            <dl class="pk-team-notes">
+                <dt>Owner</dt><dd>@Owner</dd>
+                <dt>Requirements</dt><dd>@Requirements</dd>
+                <dt>Branch</dt><dd><code>@Branch</code></dd>
+                <dt>To do</dt><dd>Delete this component from the page file and build the real screen there.</dd>
+            </dl>
+        </details>
+    }
     @ChildContent
 </div>
 

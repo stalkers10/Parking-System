@@ -5,8 +5,11 @@
 @using Parking.Data.Entities
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
+@using Parking.Web.Services
 @inject AuthenticationStateProvider Auth
 @inject IVehicleService VehicleService
+@inject AlertService Alerts
+@inject IJSRuntime JS
 @inject ILogger<Vehicles> Logger
 
 <PageTitle>My vehicles</PageTitle>
@@ -17,14 +20,14 @@
 
 <section class="pk-card pk-section">
     <h2>@(editingId is null ? "Add a vehicle" : "Edit vehicle")</h2>
-    <EditForm Model="form" OnValidSubmit="SaveAsync" FormName="vehicle">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="vehicle">
         <DataAnnotationsValidator />
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label" for="vehicle-plate">Licence plate</label>
-                <InputText @ref="plateInput" id="vehicle-plate" class="form-control" autocomplete="off" autocapitalize="characters" aria-describedby="vehicle-plate-hint" @bind-Value="form.Plate" />
+                <InputText @ref="plateInput" id="vehicle-plate" class="form-control" autocomplete="off" autocapitalize="characters" aria-describedby="vehicle-plate-hint vehicle-plate-error" @bind-Value="form.Plate" />
                 <div id="vehicle-plate-hint" class="form-text">Spaces and hyphens are ignored.</div>
-                <ValidationMessage For="() => form.Plate" />
+                <ValidationMessage id="vehicle-plate-error" For="() => form.Plate" />
             </div>
             <div class="col-md-6">
                 <label class="form-label" for="vehicle-type">Type</label>
@@ -46,16 +49,11 @@
     </EditForm>
 </section>
 
-@if (message is not null)
-{
-    <div class="alert @(error ? "alert-danger" : "alert-success")" role="status">@message</div>
-}
-
 <section class="pk-card pk-section">
     <h2>Registered vehicles</h2>
     @if (items is null)
     {
-        <p class="muted">@(error ? "No vehicles loaded." : "Loading vehicles...")</p>
+        <p class="muted">@(failed ? "Your vehicles could not be loaded. Reload the page to try again." : "Loading vehicles...")</p>
     }
     else if (items.Count == 0)
     {
@@ -63,19 +61,19 @@
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead><tr><th>Licence plate</th><th>Type</th><th>Actions</th></tr></thead>
-                <tbody>
+        <div class="pk-table-box">
+            <table class="table pk-table align-middle" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader">Licence plate</th><th role="columnheader">Type</th><th role="columnheader">Actions</th></tr></thead>
+                <tbody role="rowgroup">
                     @foreach (var item in items)
                     {
-                        <tr @key="item.Id">
-                            <td>@item.Plate</td>
-                            <td>@TypeLabel(item.Type)</td>
-                            <td>
+                        <tr role="row" @key="item.Id">
+                            <td role="cell" data-label="Licence plate"><strong>@item.Plate</strong></td>
+                            <td role="cell" data-label="Type">@TypeLabel(item.Type)</td>
+                            <td role="cell" data-label="Actions"><div class="pk-row-actions">
                                 <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Edit {item.Plate}")" @onclick="() => EditAsync(item)">Edit</button>
                                 <button class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Delete {item.Plate}")" @onclick="() => deleting = item">Delete</button>
-                            </td>
+                            </div></td>
                         </tr>
                     }
                 </tbody>
@@ -85,12 +83,11 @@
 </section>
 
 <ConfirmDialog Visible="@(deleting is not null)" Title="Delete vehicle" Message="@($"Delete {deleting?.Plate} from your vehicles?")"
-               ConfirmText="Delete vehicle" Responded="DeleteAsync" />
+               ConfirmText="Delete vehicle" Danger="true" Responded="DeleteAsync" />
 
 @code {
     private string? userId;
-    private string? message;
-    private bool error;
+    private bool failed;
     private bool busy;
     private int? editingId;
     private VehicleItem? deleting;
@@ -109,8 +106,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading vehicles failed");
-            error = true;
-            message = "Your vehicles could not be loaded. Reload the page to try again.";
+            failed = true;
         }
     }
 
@@ -118,10 +114,11 @@
     {
         editingId = item.Id;
         form = new() { Plate = item.Plate, Type = item.Type };
-        message = null;
         // The form sits above the list and can be off-screen on a phone.
         if (plateInput?.Element is { } input) await input.FocusAsync();
     }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
 
     private void ResetForm()
     {
@@ -154,23 +151,19 @@
     {
         if (userId is null || busy) return;
         busy = true;
-        message = null;
         try
         {
-            message = await action(userId);
-            error = false;
+            Alerts.Show(AlertKind.Success, await action(userId));
             items = await VehicleService.ListAsync(userId);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
-            error = true;
-            message = ex.Message;
+            Alerts.Show(AlertKind.Danger, ex.Message);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Vehicle action failed");
-            error = true;
-            message = "The action could not be completed. Please try again.";
+            Alerts.Show(AlertKind.Danger, "The action could not be completed. Please try again.");
         }
         finally
         {

@@ -7,16 +7,23 @@ namespace Parking.Web.Extensions;
 
 public static class BillingModuleExtensions
 {
-    public static IServiceCollection AddBillingModule(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddBillingModule(this IServiceCollection services, IConfiguration configuration, bool isDevelopment)
     {
         services.AddScoped<INotificationService, NotificationService>();
         var camPayOptions = configuration.GetSection("CamPay").Get<CamPayOptions>() ?? new();
         services.AddSingleton(camPayOptions);
-        services.AddHttpClient<ICamPayClient, CamPayClient>(client =>
+        if (isDevelopment && !camPayOptions.Live && string.IsNullOrWhiteSpace(camPayOptions.AppUsername))
         {
-            client.BaseAddress = new Uri(camPayOptions.Live ? "https://www.campay.net/" : "https://demo.campay.net/");
-            client.Timeout = TimeSpan.FromSeconds(30);
-        });
+            services.AddSingleton<ICamPayClient, SimulatedCamPayClient>();
+        }
+        else
+        {
+            services.AddHttpClient<ICamPayClient, CamPayClient>(client =>
+            {
+                client.BaseAddress = new Uri(camPayOptions.Live ? "https://www.campay.net/" : "https://demo.campay.net/");
+                client.Timeout = TimeSpan.FromSeconds(30);
+            });
+        }
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddHostedService<PaymentReconciliationWorker>();
         services.AddScoped<IReportService, ReportService>();

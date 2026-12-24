@@ -5,8 +5,6 @@
 </div>
 
 <nav @onclick="() => OnNavigate.InvokeAsync()">
-    <NavLink class="pk-link" href="" Match="NavLinkMatch.All">Home</NavLink>
-
     <AuthorizeView Roles="@AppRoles.Driver">
         <div class="pk-nav-title">Driver</div>
         <NavLink class="pk-link" href="driver" Match="NavLinkMatch.All">Dashboard</NavLink>
@@ -39,6 +37,8 @@
         <NavLink class="pk-link" href="admin" Match="NavLinkMatch.All">Dashboard</NavLink>
         <NavLink class="pk-link" href="admin/users">Users and staff</NavLink>
         <NavLink class="pk-link" href="admin/refunds">Refund approvals</NavLink>
+        <NavLink class="pk-link" href="admin/payments">Payment review</NavLink>
+        <NavLink class="pk-link" href="manager/reports">Reports</NavLink>
     </AuthorizeView>
 
     <AuthorizeView>
@@ -56,13 +56,9 @@
             <form action="Account/Logout" method="post">
                 <AntiforgeryToken />
                 <input type="hidden" name="ReturnUrl" value="./" />
-                <button type="submit" class="pk-link">Logout</button>
+                <button type="submit" class="pk-link">Log out</button>
             </form>
         </Authorized>
-        <NotAuthorized>
-            <NavLink class="pk-link" href="Account/Login">Login</NavLink>
-            <NavLink class="pk-link" href="Account/Register">Register</NavLink>
-        </NotAuthorized>
     </AuthorizeView>
 </div>
 

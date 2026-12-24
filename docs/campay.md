@@ -1,5 +1,11 @@
 # CamPay payments
 
+In Development, when no CamPay keys are set, `SimulatedCamPayClient` replaces
+CamPay. No money moves and no network is needed. Every number succeeds except
+`237699999999`, which is always refused so that a failed payment can be shown.
+The result appears after "Check status" or within 30 seconds. Setting the keys
+below switches back to CamPay. Other environments always use CamPay.
+
 The app defaults to the CamPay demo environment. Configure the registered app
 locally with the .NET configuration system.
 
@@ -33,16 +39,19 @@ this service when that module is available, and must only confirm a reservation
 after the payment succeeds. The payment service does not accept prices from a
 driver-facing form.
 
-An interrupted collection can require manual reconciliation in CamPay. Do not
-start another collection for the same reservation until the first is resolved.
-Automatic refunds and live payment testing are still outstanding.
+Calling `StartAsync` again after a `Failed` payment starts a new attempt that
+replaces the failed one. An interrupted collection becomes `ReviewRequired` and
+is never collected again until an administrator resolves it. Live payment
+testing is still outstanding.
 
 Provider reference: https://github.com/CamPay/campay-python-sdk
 
 Pending payments with a CamPay reference are now checked by a background
 worker every 30 seconds while the web app is running. A successful payment
-creates its receipt and in-app notification together. Payments marked
-`ReviewRequired` still require manual reconciliation.
+creates its receipt and in-app notification together. The worker also marks
+payments and refunds as `ReviewRequired` when their CamPay call was cut off more
+than five minutes ago. An administrator looks up the payment in CamPay and
+records the result under **Administration → Payment review**.
 
 ## Refund approvals
 
@@ -58,6 +67,9 @@ Administrators review requests under **Administration → Refund approvals**.
 Approval initiates a CamPay withdrawal to the original payer number. Rejection
 sends no withdrawal. The background worker checks processing withdrawals and
 marks successful ones paid. The driver receives an in-app notification.
+A refund marked "Check in CamPay" has an unknown result. The administrator looks
+it up in CamPay, then records that the money was sent, or was not sent. The
+second choice returns the request to approval.
 
 CamPay API withdrawal must be enabled for the registered app. Withdrawals may
 incur fees and live mode can move real money. Requests with an unknown outcome

@@ -144,6 +144,27 @@ public sealed class UserAdministrationTests
     }
 
     [Fact]
+    public async Task ResetPassword_TurnsOffTwoFactorLogin()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var users = fixture.Scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var driver = await CreateUserAsync(users, "driver@example.test", "Driver");
+        await users.ResetAuthenticatorKeyAsync(driver);
+        await users.SetTwoFactorEnabledAsync(driver, true);
+        await users.GenerateNewTwoFactorRecoveryCodesAsync(driver, 10);
+        var oldKey = await users.GetAuthenticatorKeyAsync(driver);
+
+        await fixture.Service.ResetPasswordAsync(fixture.AdminId, driver.Id, "Changed#12345");
+
+        await using var scope = fixture.NewScope();
+        var fresh = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var saved = (await fresh.FindByIdAsync(driver.Id))!;
+        Assert.False(saved.TwoFactorEnabled);
+        Assert.NotEqual(oldKey, await fresh.GetAuthenticatorKeyAsync(saved));
+        Assert.Equal(0, await fresh.CountRecoveryCodesAsync(saved));
+    }
+
+    [Fact]
     public async Task Seeder_KeepsChangedRoles_AndSkipsTestAccountsOutsideDevelopment()
     {
         await using var fixture = await Fixture.CreateAsync();

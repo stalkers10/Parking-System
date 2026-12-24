@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Parking.Data.Entities;
+using Parking.Services.Extensions;
 using Parking.Services.Models;
 
 namespace Parking.Services.Implementations;
@@ -22,10 +23,10 @@ public static class ReceiptPdf
         {
             "Parking Reservation System",
             "Payment receipt",
-            $"Receipt: {payment.ReceiptId}",
+            $"Receipt: {payment.ReceiptNumber}",
             $"Reservation: {payment.ReservationReference}",
             $"Amount paid: {payment.AmountXaf.ToString(CultureInfo.InvariantCulture)} XAF",
-            $"Issued (UTC): {payment.IssuedAtUtc.Value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}"
+            $"Issued: {payment.IssuedAtUtc.Value.ToCameroonTime()} (Cameroon time)"
         };
         var content = new StringBuilder("BT\n/F1 16 Tf\n50 780 Td\n");
         foreach (var line in lines)

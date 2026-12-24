@@ -1,5 +1,5 @@
 @page "/manager/reports"
-@attribute [Authorize(Roles = AppRoles.Manager)]
+@attribute [Authorize(Roles = AppRoles.Manager + "," + AppRoles.Administrator)]
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
 @implements IAsyncDisposable
@@ -13,22 +13,26 @@
 </div>
 
 <section class="pk-card pk-section">
-    <h2 class="h4">Payment revenue</h2>
-    <p class="muted">Successful payments by completion date (UTC).</p>
+    <h2>Payment revenue</h2>
+    <p class="muted">Successful payments by completion date (UTC). Paid refunds are subtracted from the payment they belong to.</p>
     <EditForm Model="filters" OnValidSubmit="ApplyAsync">
         <div class="row g-3 align-items-end">
             <div class="col-sm-4">
                 <label class="form-label" for="report-from">From</label>
-                <InputDate id="report-from" class="form-control" @bind-Value="filters.From" />
+                <InputDate id="report-from" class="form-control" aria-describedby="report-date-error" @bind-Value="filters.From" />
             </div>
             <div class="col-sm-4">
                 <label class="form-label" for="report-through">Through</label>
-                <InputDate id="report-through" class="form-control" @bind-Value="filters.Through" />
+                <InputDate id="report-through" class="form-control" aria-describedby="report-date-error" @bind-Value="filters.Through" />
             </div>
             <div class="col-sm-4">
                 <button class="btn btn-primary" type="submit" disabled="@busy">Apply dates</button>
             </div>
         </div>
+        @if (dateError is not null)
+        {
+            <div id="report-date-error" class="validation-message mt-2" role="alert">@dateError</div>
+        }
     </EditForm>
 </section>
 
@@ -40,6 +44,8 @@
 {
     <div class="pk-grid my-3">
         <StatCard Title="Successful payments" Value="@report.PaymentCount.ToString("N0")" />
+        <StatCard Title="Payments received" Value="@($"{report.PaidXaf:N0} XAF")" />
+        <StatCard Title="Refunded" Value="@($"{report.RefundedXaf:N0} XAF")" />
         <StatCard Title="Revenue" Value="@($"{report.TotalXaf:N0} XAF")" />
     </div>
     <section class="pk-card pk-section">
@@ -53,16 +59,17 @@
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table">
-                <thead><tr><th>Reservation</th><th>Paid at (UTC)</th><th>Amount</th></tr></thead>
-                <tbody>
+        <div class="pk-table-box">
+            <table class="table pk-table" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader">Reservation</th><th role="columnheader">Paid at (UTC)</th><th role="columnheader" class="pk-num">Amount</th><th role="columnheader" class="pk-num">Refunded</th></tr></thead>
+                <tbody role="rowgroup">
                     @foreach (var row in report.Page.Items)
                     {
-                        <tr>
-                            <td>@row.ReservationReference</td>
-                            <td>@row.PaidAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
-                            <td>@row.AmountXaf.ToString("N0") XAF</td>
+                        <tr role="row">
+                            <td role="cell" data-label="Reservation">@row.ReservationReference</td>
+                            <td role="cell" data-label="Paid at">@row.PaidAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td role="cell" data-label="Amount" class="pk-num">@row.AmountXaf.ToString("N0") XAF</td>
+                            <td role="cell" data-label="Refunded" class="pk-num">@row.RefundedXaf.ToString("N0") XAF</td>
                         </tr>
                     }
                 </tbody>
@@ -85,6 +92,7 @@
     private DateOnly appliedThrough;
     private RevenueReport? report;
     private string? error;
+    private string? dateError;
     private bool busy;
     private IJSObjectReference? module;
 
@@ -100,9 +108,10 @@
     {
         if (filters.Through < filters.From || filters.Through == DateOnly.MaxValue)
         {
-            error = "Choose a valid date range.";
+            dateError = "'From' must be the same day as 'Through' or earlier.";
             return;
         }
+        dateError = null;
         appliedFrom = filters.From;
         appliedThrough = filters.Through;
         await LoadPageAsync(1);

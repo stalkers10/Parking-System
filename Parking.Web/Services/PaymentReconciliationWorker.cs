@@ -36,6 +36,12 @@ public sealed class PaymentReconciliationWorker(
 
     private async Task CheckPendingAsync(CancellationToken cancellationToken)
     {
+        using (var scope = scopes.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IPaymentService>().FlagInterruptedAsync(cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IRefundService>().FlagInterruptedAsync(cancellationToken);
+        }
+
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
         var pending = await context.Payments.AsNoTracking()
             .Where(x => x.Status == PaymentStatus.Pending && x.CamPayReference != null)

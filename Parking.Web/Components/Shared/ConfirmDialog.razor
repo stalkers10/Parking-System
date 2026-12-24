@@ -1,29 +1,42 @@
-@if (Visible)
-{
-    <div class="modal d-block" role="dialog" aria-modal="true" aria-labelledby="@titleId"
-         @onkeydown="HandleKeyAsync">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header"><h2 class="modal-title fs-5" id="@titleId">@Title</h2></div>
-                <div class="modal-body">@Message</div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="() => RespondAsync(false)">Cancel</button>
-                    <button type="button" class="btn btn-primary" @onclick="() => RespondAsync(true)">@ConfirmText</button>
-                </div>
-            </div>
-        </div>
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" class="pk-dialog" aria-labelledby="@titleId" aria-describedby="@messageId"
+        @oncancel="() => RespondAsync(false)" @oncancel:preventDefault>
+    <h2 id="@titleId">@title</h2>
+    <p id="@messageId">@message</p>
+    <div class="pk-dialog-actions">
+        <button type="button" class="btn btn-secondary" autofocus @onclick="() => RespondAsync(false)">Cancel</button>
+        <button type="button" class="btn @(danger ? "btn-danger" : "btn-primary")" @onclick="() => RespondAsync(true)">@confirmText</button>
     </div>
-    <div class="modal-backdrop show"></div>
-}
+</dialog>
 
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public string Title { get; set; } = "Confirm action";
     [Parameter] public string Message { get; set; } = "Are you sure?";
     [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public bool Danger { get; set; }
     [Parameter] public EventCallback<bool> Responded { get; set; }
     private readonly string titleId = $"confirm-{Guid.NewGuid():N}";
-    private Task RespondAsync(bool confirmed) => Responded.InvokeAsync(confirmed);
-    private Task HandleKeyAsync(KeyboardEventArgs args) =>
-        args.Key == "Escape" ? RespondAsync(false) : Task.CompletedTask;
+    private readonly string messageId = $"confirm-{Guid.NewGuid():N}";
+    private ElementReference dialog;
+    private bool open;
+    private bool danger;
+    private string? title, message, confirmText;
+
+    protected override void OnParametersSet()
+    {
+        // Pages clear their selection on close. Keep the last text while the dialog fades out.
+        if (Visible) (title, message, confirmText, danger) = (Title, Message, ConfirmText, Danger);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (open == Visible) return;
+        open = Visible;
+        await JS.InvokeVoidAsync("parkingUi.toggleDialog", dialog, open);
+    }
+
+    // A second click while the dialog closes must not answer again.
+    private Task RespondAsync(bool confirmed) => Visible ? Responded.InvokeAsync(confirmed) : Task.CompletedTask;
 }

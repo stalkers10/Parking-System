@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Parking.Data;
@@ -113,10 +114,11 @@ public sealed class UserAdministrationService(
         var currentRoles = await userManager.GetRolesAsync(user);
         if (currentRoles.Count == 1 && currentRoles[0] == role) return;
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         EnsureSucceeded(await userManager.RemoveFromRolesAsync(user, currentRoles), "The existing roles could not be removed");
         EnsureSucceeded(await userManager.AddToRoleAsync(user, role), "The new role could not be assigned");
         EnsureSucceeded(await userManager.UpdateSecurityStampAsync(user), "Existing sessions could not be ended");
+        await EnsureStillAdministratorAsync(adminUserId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -131,12 +133,13 @@ public sealed class UserAdministrationService(
         var user = await userManager.FindByIdAsync(userId)
             ?? throw new KeyNotFoundException("User not found.");
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         EnsureSucceeded(await userManager.SetLockoutEnabledAsync(user, true), "Account lockout could not be enabled");
         EnsureSucceeded(
             await userManager.SetLockoutEndDateAsync(user, locked ? DateTimeOffset.MaxValue : null),
             locked ? "The account could not be locked" : "The account could not be unlocked");
         EnsureSucceeded(await userManager.UpdateSecurityStampAsync(user), "Existing sessions could not be ended");
+        await EnsureStillAdministratorAsync(adminUserId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -155,6 +158,13 @@ public sealed class UserAdministrationService(
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         EnsureSucceeded(await userManager.RemovePasswordAsync(user), "The old password could not be removed");
         EnsureSucceeded(await userManager.AddPasswordAsync(user, newPassword), "The password could not be reset");
+        if (user.TwoFactorEnabled)
+        {
+            // The user may have lost the phone: a new password alone would not let them in.
+            EnsureSucceeded(await userManager.SetTwoFactorEnabledAsync(user, false), "Two-factor login could not be turned off");
+            EnsureSucceeded(await userManager.ResetAuthenticatorKeyAsync(user), "The authenticator key could not be replaced");
+            await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 0);
+        }
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -164,6 +174,12 @@ public sealed class UserAdministrationService(
         context.ChangeTracker.Clear();
         await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
     }
+
+    // Two administrators can demote or lock each other at the same moment. Checking again before the commit
+    // makes one of the two changes fail, so an administrator always remains. This needs a serializable
+    // transaction: by default SQL Server would answer this check with data from before the other change.
+    private Task EnsureStillAdministratorAsync(string adminUserId, CancellationToken cancellationToken) =>
+        AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
 
     private static void EnsureSucceeded(IdentityResult result, string message)
     {

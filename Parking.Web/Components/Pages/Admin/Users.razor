@@ -4,57 +4,23 @@
 @using System.Security.Claims
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
+@using Parking.Web.Extensions
+@using Parking.Web.Services
 @inject AuthenticationStateProvider Auth
 @inject IUserAdministrationService UserAdministration
+@inject AlertService Alerts
+@inject IJSRuntime JS
 @inject ILogger<Users> Logger
 
 <PageTitle>Users and staff</PageTitle>
 
 <div class="pk-page-header">
     <div><h1>Users and staff</h1><p class="pk-page-description">Create staff accounts and manage user roles and access.</p></div>
-    <button class="btn btn-outline-primary" @onclick="() => LoadAsync()" disabled="@busy">Refresh</button>
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary" @onclick="() => LoadAsync(page?.PageNumber ?? 1)" disabled="@busy">Refresh</button>
+        <a class="btn btn-outline-primary" href="admin/users#create-staff">Create a staff account</a>
+    </div>
 </div>
-
-<section class="pk-card pk-section">
-    <h2>Create a staff account</h2>
-    <EditForm Model="newStaff" OnValidSubmit="CreateStaffAsync" FormName="create-staff">
-        <DataAnnotationsValidator />
-        <div class="row g-3">
-            <div class="col-md-6">
-                <label class="form-label" for="staff-name">Full name</label>
-                <InputText id="staff-name" autocomplete="off" class="form-control" @bind-Value="newStaff.FullName" />
-                <ValidationMessage For="() => newStaff.FullName" />
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="staff-email">Email</label>
-                <InputText id="staff-email" type="email" autocomplete="off" class="form-control" @bind-Value="newStaff.Email" />
-                <ValidationMessage For="() => newStaff.Email" />
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="staff-password">Temporary password</label>
-                <InputText id="staff-password" type="password" autocomplete="new-password" aria-describedby="staff-password-hint" class="form-control" @bind-Value="newStaff.Password" />
-                <div id="staff-password-hint" class="form-text">@PasswordHint</div>
-                <ValidationMessage For="() => newStaff.Password" />
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="staff-role">Role</label>
-                <InputSelect id="staff-role" class="form-select" @bind-Value="newStaff.Role">
-                    <option value="@AppRoles.Administrator">Administrator</option>
-                    <option value="@AppRoles.Manager">Parking manager</option>
-                    <option value="@AppRoles.Agent">Parking agent</option>
-                </InputSelect>
-            </div>
-            <div class="col-12">
-                <button class="btn btn-primary" type="submit" disabled="@busy">Create account</button>
-            </div>
-        </div>
-    </EditForm>
-</section>
-
-@if (message is not null)
-{
-    <div class="alert @(error ? "alert-danger" : "alert-success")" role="status">@message</div>
-}
 
 <section class="pk-card pk-section">
     <h2>Accounts</h2>
@@ -64,18 +30,18 @@
             <DataAnnotationsValidator />
             <label class="form-label text-break" for="reset-password">New temporary password for @resetting.Email</label>
             <div class="d-flex flex-wrap gap-2">
-                <InputText @ref="resetInput" id="reset-password" type="password" autocomplete="new-password" aria-describedby="reset-password-hint" class="form-control w-auto flex-grow-1" @bind-Value="resetForm.Password" />
+                <InputText @ref="resetInput" id="reset-password" type="password" autocomplete="new-password" aria-describedby="reset-password-hint reset-password-error" class="form-control w-auto flex-grow-1" @bind-Value="resetForm.Password" />
                 <button class="btn btn-primary" type="submit" disabled="@busy">Reset password</button>
                 <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => resetting = null">Cancel</button>
             </div>
-            <div id="reset-password-hint" class="form-text">@PasswordHint Their open sessions end within 30 minutes.</div>
-            <ValidationMessage For="() => resetForm.Password" />
+            <div id="reset-password-hint" class="form-text">@IdentityModuleExtensions.PasswordHint Their open sessions end within 30 minutes.</div>
+            <ValidationMessage id="reset-password-error" For="() => resetForm.Password" />
         </EditForm>
     }
     <SearchBox Placeholder="Search by name or email" SearchRequested="SearchAsync" />
     @if (page is null)
     {
-        <p class="muted mt-3">@(busy ? "Loading accounts..." : "No accounts loaded.")</p>
+        <p class="muted mt-3">@(busy ? "Loading accounts..." : "Accounts could not be loaded. Select Refresh to try again.")</p>
     }
     else if (page.Items.Count == 0)
     {
@@ -83,7 +49,8 @@
     }
     else
     {
-        <table class="table align-middle mt-3 users-table" role="table">
+        <div class="pk-table-box mt-3">
+        <table class="table pk-table align-middle" role="table">
             <thead role="rowgroup"><tr role="row"><th role="columnheader">Name</th><th role="columnheader">Email</th><th role="columnheader">Role</th><th role="columnheader">Access</th><th role="columnheader">Actions</th></tr></thead>
             <tbody role="rowgroup">
                 @foreach (var user in page.Items)
@@ -91,7 +58,7 @@
                     var isSelf = user.Id == adminUserId;
                     <tr @key="user.Id" role="row">
                         <td role="cell" data-label="Name">@(string.IsNullOrWhiteSpace(user.FullName) ? "No name" : user.FullName)</td>
-                        <td role="cell" data-label="Email" class="text-break">@user.Email</td>
+                        <td role="cell" data-label="Email">@user.Email</td>
                         <td role="cell" data-label="Role">
                             @if (isSelf)
                             {
@@ -100,7 +67,7 @@
                             else
                             {
                                 <div class="d-flex gap-2">
-                                    <select class="form-select form-select-sm"
+                                    <select class="form-select form-select-sm w-auto"
                                             value="@roleSelections[user.Id]"
                                             disabled="@busy"
                                             aria-label="@($"Role for {user.Email}")"
@@ -127,7 +94,7 @@
                         <td role="cell" data-label="Actions">
                             @if (!isSelf)
                             {
-                                <div class="d-flex gap-2">
+                                <div class="pk-row-actions">
                                     @if (user.IsLockedOut)
                                     {
                                         <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Unlock {user.Email}")" @onclick="() => SetLockedAsync(user, false)">Unlock</button>
@@ -144,28 +111,60 @@
                 }
             </tbody>
         </table>
+        </div>
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <span class="muted">@(page.TotalCount) @(page.TotalCount == 1 ? "account" : "accounts")</span>
+            <span class="muted mt-3">@(page.TotalCount) @(page.TotalCount == 1 ? "account" : "accounts")</span>
             <Pager PageNumber="@(page.PageNumber)" TotalPages="@(page.TotalPages)" PageChanged="LoadAsync" />
         </div>
     }
 </section>
 
+<section class="pk-card pk-section">
+    <h2 id="create-staff">Create a staff account</h2>
+    <EditForm Model="newStaff" OnValidSubmit="CreateStaffAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="create-staff">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="staff-name">Full name</label>
+                <InputText id="staff-name" autocomplete="off" aria-describedby="staff-name-error" class="form-control" @bind-Value="newStaff.FullName" />
+                <ValidationMessage id="staff-name-error" For="() => newStaff.FullName" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="staff-email">Email</label>
+                <InputText id="staff-email" type="email" autocomplete="off" aria-describedby="staff-email-error" class="form-control" @bind-Value="newStaff.Email" />
+                <ValidationMessage id="staff-email-error" For="() => newStaff.Email" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="staff-password">Temporary password</label>
+                <InputText id="staff-password" type="password" autocomplete="new-password" aria-describedby="staff-password-hint staff-password-error" class="form-control" @bind-Value="newStaff.Password" />
+                <div id="staff-password-hint" class="form-text">@IdentityModuleExtensions.PasswordHint</div>
+                <ValidationMessage id="staff-password-error" For="() => newStaff.Password" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="staff-role">Role</label>
+                <InputSelect id="staff-role" class="form-select" @bind-Value="newStaff.Role">
+                    <option value="@AppRoles.Administrator">Administrator</option>
+                    <option value="@AppRoles.Manager">Parking manager</option>
+                    <option value="@AppRoles.Agent">Parking agent</option>
+                </InputSelect>
+            </div>
+            <div class="col-12">
+                <button class="btn btn-primary" type="submit" disabled="@busy">Create account</button>
+            </div>
+        </div>
+    </EditForm>
+</section>
+
 <ConfirmDialog Visible="@(locking is not null)" Title="Lock account"
                Message="@($"Lock {locking?.Email}? They cannot log in until you unlock the account, and open sessions end within 30 minutes.")"
-               ConfirmText="Lock account" Responded="ConfirmLockAsync" />
+               ConfirmText="Lock account" Danger="true" Responded="ConfirmLockAsync" />
 
 @code {
     private static readonly string[] AssignableRoles =
         [AppRoles.Administrator, AppRoles.Manager, AppRoles.Agent, AppRoles.Driver];
 
-    private const string PasswordHint =
-        "At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.";
-
     private string? adminUserId;
     private string search = "";
-    private string? message;
-    private bool error;
     private bool busy;
     private PagedResult<UserAdminItem>? page;
     private UserAdminItem? locking;
@@ -207,14 +206,15 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading accounts failed");
-            error = true;
-            message = "Accounts could not be loaded. Select Refresh to try again.";
+            Alerts.Show(AlertKind.Danger, "Accounts could not be loaded. Select Refresh to try again.");
         }
         finally
         {
             busy = false;
         }
     }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
 
     private Task CreateStaffAsync() => RunAsync(async adminId =>
     {
@@ -248,7 +248,6 @@
     {
         resetting = user;
         resetForm = new();
-        message = null;
         focusReset = true;
     }
 
@@ -264,30 +263,26 @@
         var user = resetting!;
         await UserAdministration.ResetPasswordAsync(adminId, user.Id, resetForm.Password);
         resetting = null;
-        return $"Password reset for {user.Email}. Give them the temporary password privately.";
+        return $"Password reset for {user.Email} and two-factor login turned off. Give them the temporary password privately.";
     });
 
     private async Task RunAsync(Func<string, Task<string>> action)
     {
         if (adminUserId is null || busy) return;
         busy = true;
-        message = null;
         try
         {
-            message = await action(adminUserId);
-            error = false;
+            Alerts.Show(AlertKind.Success, await action(adminUserId));
             await LoadAsync(page?.PageNumber ?? 1);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
         {
-            error = true;
-            message = ex.Message;
+            Alerts.Show(AlertKind.Danger, ex.Message);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Account action failed");
-            error = true;
-            message = "The action could not be completed. Please try again.";
+            Alerts.Show(AlertKind.Danger, "The action could not be completed. Please try again.");
         }
         finally
         {
