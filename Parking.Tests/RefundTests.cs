@@ -53,7 +53,7 @@ public class RefundTests
     {
         await using var factory = await TestDbContextFactory.CreateAsync();
         await using var context = factory.CreateContext();
-        context.Users.AddRange(new ApplicationUser { Id = "driver", UserName = "driver" },
+        context.Users.AddRange(new ApplicationUser { Id = "driver", UserName = "driver", FullName = "Awa Ngo", Email = "awa@example.test" },
             new ApplicationUser { Id = "admin", UserName = "admin" });
         context.Roles.Add(new IdentityRole { Id = "admin-role", Name = AppRoles.Administrator, NormalizedName = "ADMINISTRATOR" });
         context.UserRoles.Add(new IdentityUserRole<string> { UserId = "admin", RoleId = "admin-role" });
@@ -79,8 +79,42 @@ public class RefundTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.ApproveAsync("admin", request.Id));
         await service.RefreshAsync(request.Id);
         await service.RefreshAsync(request.Id);
-        var result = Assert.Single(await service.ListForAdminAsync("admin"));
+        var result = Assert.Single((await service.ListForAdminAsync("admin", 1, 20)).Items);
         Assert.Equal(RefundStatus.Paid, result.Status);
+        Assert.Equal("Awa Ngo (awa@example.test)", result.Driver);
         Assert.Equal(1, await new NotificationService(factory, clock).UnreadCountAsync("driver"));
+    }
+    [Fact]
+    public async Task RejectAsync_Admin_TellsDriverAndLeavesQueue()
+    {
+        await using var factory = await TestDbContextFactory.CreateAsync();
+        await using var context = factory.CreateContext();
+        context.Users.AddRange(new ApplicationUser { Id = "driver", UserName = "driver" }, new ApplicationUser { Id = "admin", UserName = "admin" });
+        context.Roles.Add(new IdentityRole { Id = "admin-role", Name = AppRoles.Administrator, NormalizedName = "ADMINISTRATOR" });
+        context.UserRoles.Add(new IdentityUserRole<string> { UserId = "admin", RoleId = "admin-role" });
+        var paymentId = Guid.NewGuid();
+        context.Payments.Add(new Payment
+        {
+            Id = paymentId, UserId = "driver", ReservationReference = "booking-1",
+            AmountXaf = 5000, Status = PaymentStatus.Succeeded, PayerPhone = "237600000000"
+        });
+        await context.SaveChangesAsync();
+        var client = new FakePayout();
+        var clock = new FixedClock();
+        var service = new RefundService(factory, client, clock, new RefundPolicy());
+        var request = await service.RequestAsync("driver", paymentId, clock.GetUtcNow().UtcDateTime.AddHours(1));
+
+        Assert.Equal("237600000000", Assert.Single((await service.ListForAdminAsync("admin", 1, 20, needsActionOnly: true)).Items).PayerPhone);
+        await service.RejectAsync("admin", request.Id);
+
+        Assert.Equal(0, client.Withdrawals);
+        Assert.Empty((await service.ListForAdminAsync("admin", 1, 20, needsActionOnly: true)).Items);
+        Assert.Single((await service.ListForAdminAsync("admin", 1, 20)).Items);
+        var notifications = new NotificationService(factory, clock);
+        Assert.Equal("Your refund of 2500 XAF for reservation booking-1 was not approved.",
+            Assert.Single((await notifications.ListAsync("driver", 1, 20)).Items).Message);
+        var payment = Assert.Single((await new PaymentService(factory, client, clock).ListAsync("driver", 1, 20)).Items);
+        Assert.Equal(RefundStatus.Rejected, payment.RefundStatus);
+        Assert.Equal(2500, payment.RefundXaf);
     }
 }

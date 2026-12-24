@@ -10,6 +10,7 @@
         if (!shell) return;
         shell.classList.remove("menu-open", "menu-animated");
         shell.querySelector(".menu-toggle")?.setAttribute("aria-expanded", "false");
+        shell.querySelector(".app-main")?.removeAttribute("inert");
     }
 
     function changeMenu(open, restoreFocus = false) {
@@ -21,9 +22,42 @@
         shell.classList.add("menu-animated");
         shell.classList.toggle("menu-open", open);
         toggle.setAttribute("aria-expanded", String(open));
-        if (restoreFocus) toggle.focus();
+        // The page behind the open menu cannot be reached with the keyboard.
+        shell.querySelector(".app-main")?.toggleAttribute("inert", open);
+        if (open) shell.querySelector(".app-sidebar a")?.focus({ focusVisible: false });
+        else if (restoreFocus) toggle.focus();
         animationTimer = setTimeout(() => shell.classList.remove("menu-animated"), 450);
     }
+
+    // The error and not-found pages mark their message with data-page-alert.
+    function showPageAlert() {
+        const text = document.querySelector("[data-page-alert]")?.textContent;
+        if (text) setTimeout(() => alert(text));
+    }
+
+    function focusInvalid() {
+        document.querySelector("main .invalid")?.focus();
+    }
+
+    // Called from Blazor components.
+    window.parkingUi = {
+        focusInvalid: () => setTimeout(focusInvalid, 50),
+        toggleDialog(dialog, open) {
+            if (open) {
+                dialog.showModal();
+                return;
+            }
+            dialog.close();
+            // The button that opened it may be disabled or gone. Check once the fade has ended,
+            // so focus never drops to the top of the page.
+            setTimeout(() => {
+                const heading = document.querySelector("main h1");
+                if (document.activeElement !== document.body || !heading) return;
+                heading.tabIndex = -1;
+                heading.focus({ preventScroll: true });
+            }, 250);
+        }
+    };
 
     document.addEventListener("click", event => {
         if (!(event.target instanceof Element)) return;
@@ -50,6 +84,9 @@
     window.addEventListener("pageshow", resetMenu);
     if (window.Blazor?.addEventListener) {
         window.Blazor.addEventListener("enhancedload", resetMenu);
+        window.Blazor.addEventListener("enhancedload", showPageAlert);
     }
     resetMenu();
+    showPageAlert();
+    focusInvalid();
 })();

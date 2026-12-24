@@ -11,7 +11,9 @@ service interfaces in `Parking.Services`. Services use EF Core and
 
 | Module | Implementation | Requirement |
 |---|---|---|
-| Staff administration | Account list, staff creation, role changes and account locking | FR-02, FR-26 |
+| Staff administration | Account list, staff creation, role changes, account locking and password reset (which also turns off two-factor login) | FR-02, FR-26 |
+| Dashboards | Driver vehicle and notification counts; administrator account counts per role | FR-03 |
+| Profile | Full name required at registration, full name and phone editable | FR-01, FR-04 |
 | Vehicles | Drivers manage their own vehicles; licence plates are unique across all drivers | FR-05 |
 
 ## Member 4 modules
@@ -19,7 +21,7 @@ service interfaces in `Parking.Services`. Services use EF Core and
 | Module | Implementation | Requirement |
 |---|---|---|
 | Shared controls | Pager, search, sorting, confirmation and alerts | FR-26 |
-| Payments | CamPay collection, status checks and payment history | FR-15, FR-17 |
+| Payments | CamPay collection (simulated in Development without keys), status checks, payment history and manual review | FR-15, FR-17 |
 | Receipts | Receipt created after successful payment, with PDF download and browser printing | FR-16 |
 | Notifications | Read and unread messages with a notification bell | FR-21 |
 | Reports | Successful payment totals, date filtering and CSV download | FR-25 |
@@ -33,7 +35,10 @@ service interfaces in `Parking.Services`. Services use EF Core and
 3. The application checks the transaction status. A background worker checks
    pending transactions every 30 seconds.
 4. A successful payment creates a receipt and an in-app notification.
-5. The manager's revenue report includes successful payments.
+5. The revenue report, open to managers and administrators, shows successful
+   payments, the paid refunds that belong to them, and the difference.
+6. A payment with an unknown result waits for an administrator under
+   **Payment review**. A failed payment can be tried again.
 
 ## Cancellation and refund sequence
 
@@ -55,8 +60,8 @@ BR-09.
 ## Testing
 
 Run `dotnet test` from the solution directory. The tests cover paging,
-notifications, payment status, receipt creation, revenue reporting and refund
-approval. The payment tests use a fake CamPay client and do not move money.
+notifications, payment status, receipt creation, revenue reporting, refund
+approval and recovery after CamPay failures. The payment tests use a fake CamPay client and do not move money.
 
 ## Integration still needed
 

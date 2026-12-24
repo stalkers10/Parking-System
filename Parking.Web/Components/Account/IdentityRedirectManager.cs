@@ -25,7 +25,9 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
         if (!Uri.IsWellFormedUriString(uri, UriKind.Relative)
             || uri.StartsWith("//", StringComparison.Ordinal))
         {
-            uri = navigationManager.ToBaseRelativePath(uri);
+            uri = uri.StartsWith(navigationManager.BaseUri, StringComparison.Ordinal)
+                ? navigationManager.ToBaseRelativePath(uri).TrimStart('/')
+                : "";
         }
 
         navigationManager.NavigateTo(uri);

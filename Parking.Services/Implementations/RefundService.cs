@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Parking.Data;
 using Parking.Data.Entities;
+using Parking.Services.Extensions;
 using Parking.Services.Interfaces;
 using Parking.Services.Models;
 using Parking.Services.Payments;
@@ -54,20 +55,26 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
         return Map(refund);
     }
 
-    public async Task<IReadOnlyList<RefundItem>> ListForAdminAsync(string adminUserId, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<RefundItem>> ListForAdminAsync(string adminUserId, int pageNumber, int pageSize,
+        bool needsActionOnly = false, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        await RequireAdminAsync(context, adminUserId, cancellationToken);
-        var refunds = await context.Refunds.AsNoTracking().Include(x => x.Payment)
-            .OrderBy(x => x.Status == RefundStatus.AwaitingApproval ? 0 : 1)
-            .ThenByDescending(x => x.RequestedAtUtc).ToListAsync(cancellationToken);
-        return refunds.Select(Map).ToList();
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
+        return await (from refund in context.Refunds.AsNoTracking()
+                      join user in context.Users on refund.Payment.UserId equals user.Id
+                      where !needsActionOnly || refund.Status == RefundStatus.AwaitingApproval || refund.Status == RefundStatus.ReviewRequired
+                      orderby refund.Status == RefundStatus.AwaitingApproval || refund.Status == RefundStatus.ReviewRequired ? 0 : 1,
+                          refund.RequestedAtUtc descending, refund.Id
+                      select new RefundItem(refund.Id, refund.Payment.ReservationReference,
+                          refund.Payment.AmountXaf, refund.AmountXaf, refund.Status, refund.RequestedAtUtc,
+                          user.FullName == "" ? user.Email : user.FullName + " (" + user.Email + ")", refund.Payment.PayerPhone))
+            .ToPagedResultAsync(pageNumber, pageSize, cancellationToken);
     }
 
     public async Task ApproveAsync(string adminUserId, Guid refundId, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        await RequireAdminAsync(context, adminUserId, cancellationToken);
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
         var refund = await context.Refunds.Include(x => x.Payment).SingleOrDefaultAsync(x => x.Id == refundId, cancellationToken)
             ?? throw new KeyNotFoundException("Refund not found.");
         if (refund.Status != RefundStatus.AwaitingApproval)
@@ -98,14 +105,15 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
     public async Task RejectAsync(string adminUserId, Guid refundId, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        await RequireAdminAsync(context, adminUserId, cancellationToken);
-        var refund = await context.Refunds.SingleOrDefaultAsync(x => x.Id == refundId, cancellationToken)
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
+        var refund = await context.Refunds.Include(x => x.Payment).SingleOrDefaultAsync(x => x.Id == refundId, cancellationToken)
             ?? throw new KeyNotFoundException("Refund not found.");
         if (refund.Status != RefundStatus.AwaitingApproval)
             throw new InvalidOperationException("This refund has already been reviewed.");
         refund.Status = RefundStatus.Rejected;
         refund.ReviewedByUserId = adminUserId;
         refund.ReviewedAtUtc = clock.GetUtcNow().UtcDateTime;
+        Notify(context, refund, "was not approved");
         await context.SaveChangesAsync(cancellationToken);
     }
 
@@ -119,32 +127,64 @@ public sealed class RefundService(IDbContextFactory<ApplicationDbContext> factor
         var transaction = await camPay.GetTransactionAsync(refund.CamPayReference, cancellationToken);
         if (transaction.Reference != refund.CamPayReference || transaction.ExternalReference != refund.Id.ToString()
             || transaction.Amount != refund.AmountXaf || !string.Equals(transaction.Currency, "XAF", StringComparison.OrdinalIgnoreCase))
+        {
+            refund.Status = RefundStatus.ReviewRequired;
+            await context.SaveChangesAsync(cancellationToken);
             throw new InvalidOperationException("CamPay withdrawal details do not match.");
+        }
 
         if (string.Equals(transaction.Status, "SUCCESSFUL", StringComparison.OrdinalIgnoreCase))
-        {
-            refund.Status = RefundStatus.Paid;
-            context.Notifications.Add(new Notification
-            {
-                UserId = refund.Payment.UserId,
-                Message = $"Your refund of {refund.AmountXaf} XAF for reservation {refund.Payment.ReservationReference} was paid.",
-                CreatedAtUtc = clock.GetUtcNow().UtcDateTime
-            });
-        }
+            MarkPaid(context, refund);
         else if (string.Equals(transaction.Status, "FAILED", StringComparison.OrdinalIgnoreCase))
             refund.Status = RefundStatus.ReviewRequired;
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    private static async Task RequireAdminAsync(ApplicationDbContext context, string userId, CancellationToken cancellationToken)
+    public async Task FlagInterruptedAsync(CancellationToken cancellationToken = default)
     {
-        var isAdmin = await (from userRole in context.UserRoles
-                             join role in context.Roles on userRole.RoleId equals role.Id
-                             where userRole.UserId == userId && role.NormalizedName == "ADMINISTRATOR"
-                             select userRole).AnyAsync(cancellationToken);
-        if (!isAdmin) throw new UnauthorizedAccessException("Administrator approval is required.");
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var limit = clock.GetUtcNow().UtcDateTime - CamPayOptions.InterruptedAfter;
+        await context.Refunds
+            .Where(x => x.Status == RefundStatus.Processing && x.CamPayReference == null && x.ReviewedAtUtc < limit)
+            .ExecuteUpdateAsync(x => x.SetProperty(r => r.Status, RefundStatus.ReviewRequired), cancellationToken);
     }
 
-    private static RefundItem Map(Refund x) => new(x.Id, x.Payment.ReservationReference, x.Payment.UserId,
-        x.Payment.AmountXaf, x.AmountXaf, x.Status, x.RequestedAtUtc, x.ReviewedByUserId);
+    public async Task ResolveAsync(string adminUserId, Guid refundId, bool paid, CancellationToken cancellationToken = default)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        await AdministratorGuard.EnsureAsync(context, adminUserId, cancellationToken);
+        var refund = await context.Refunds.Include(x => x.Payment).SingleOrDefaultAsync(x => x.Id == refundId, cancellationToken)
+            ?? throw new KeyNotFoundException("Refund not found.");
+        if (refund.Status != RefundStatus.ReviewRequired)
+            throw new InvalidOperationException("This refund does not need a manual review.");
+
+        refund.ReviewedByUserId = adminUserId;
+        refund.ReviewedAtUtc = clock.GetUtcNow().UtcDateTime;
+        if (paid)
+            MarkPaid(context, refund);
+        else
+        {
+            // The money was not sent, so the request can be approved or rejected again.
+            refund.Status = RefundStatus.AwaitingApproval;
+            refund.CamPayReference = null;
+        }
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    private void MarkPaid(ApplicationDbContext context, Refund refund)
+    {
+        refund.Status = RefundStatus.Paid;
+        Notify(context, refund, "was paid");
+    }
+
+    private void Notify(ApplicationDbContext context, Refund refund, string outcome) =>
+        context.Notifications.Add(new Notification
+        {
+            UserId = refund.Payment.UserId,
+            Message = $"Your refund of {refund.AmountXaf} XAF for reservation {refund.Payment.ReservationReference} {outcome}.",
+            CreatedAtUtc = clock.GetUtcNow().UtcDateTime
+        });
+
+    private static RefundItem Map(Refund x) => new(x.Id, x.Payment.ReservationReference,
+        x.Payment.AmountXaf, x.AmountXaf, x.Status, x.RequestedAtUtc);
 }

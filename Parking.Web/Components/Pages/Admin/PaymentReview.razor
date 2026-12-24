@@ -1,0 +1,122 @@
+@page "/admin/payments"
+@attribute [Authorize(Roles = AppRoles.Administrator)]
+@using System.Security.Claims
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@using Parking.Web.Services
+@inject AuthenticationStateProvider Auth
+@inject IPaymentService PaymentService
+@inject AlertService Alerts
+@inject ILogger<PaymentReview> Logger
+
+<PageTitle>Payment review</PageTitle>
+<div class="pk-page-header">
+    <div><h1>Payment review</h1><p class="pk-page-description">CamPay did not confirm how these payments ended. Look each one up in CamPay, then record the result.</p></div>
+</div>
+
+<section class="pk-card pk-section">
+    <h2>Payments to check</h2>
+    @if (failed)
+    {
+        <div class="alert alert-danger" role="alert">The payments could not be loaded. Reload the page to try again.</div>
+    }
+    else if (items is null)
+    {
+        <p class="muted">Loading payments...</p>
+    }
+    else if (items.TotalCount == 0)
+    {
+        <div class="pk-empty"><strong>Nothing to check</strong><p>Payments with an unknown result will appear here.</p></div>
+    }
+    else
+    {
+        <div class="pk-table-box">
+            <table class="table pk-table align-middle" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader">Reservation</th><th role="columnheader">Driver</th><th role="columnheader" class="pk-num">Amount</th><th role="columnheader">Result in CamPay</th></tr></thead>
+                <tbody role="rowgroup">
+                    @foreach (var item in items.Items)
+                    {
+                        <tr role="row" @key="item.Id">
+                            <td role="cell" data-label="Reservation"><div>@item.ReservationReference<small>Started @item.CreatedAtUtc.ToCameroonTime()</small></div></td>
+                            <td role="cell" data-label="Driver"><div>@item.Driver<small>@(item.PayerPhone ?? "No payer number")</small></div></td>
+                            <td role="cell" data-label="Amount" class="pk-num">@item.AmountXaf.ToString("N0") XAF</td>
+                            <td role="cell" data-label="CamPay"><div>
+                                <small>Look up in CamPay: <span class="pk-lookup">@item.Id</span></small>
+                                <div class="pk-row-actions">
+                                    <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Mark {item.ReservationReference} as paid")" @onclick="() => Select(item, true)">Paid</button>
+                                    <button class="btn btn-sm btn-outline-secondary" disabled="@busy" aria-label="@($"Mark {item.ReservationReference} as not paid")" @onclick="() => Select(item, false)">Not paid</button>
+                                </div>
+                            </div></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager PageNumber="@items.PageNumber" TotalPages="@items.TotalPages" PageChanged="LoadAsync" />
+    }
+</section>
+<ConfirmDialog Visible="@(selected is not null)" Title="@(paid ? "Mark as paid" : "Mark as not paid")"
+               Message="@ConfirmationMessage" ConfirmText="@(paid ? "Mark as paid" : "Mark as not paid")"
+               Responded="ConfirmAsync" />
+
+@code {
+    private string? adminId;
+    private bool busy;
+    private bool failed;
+    private bool paid;
+    private PaymentReviewItem? selected;
+    private PagedResult<PaymentReviewItem>? items;
+
+    private string ConfirmationMessage => paid
+        ? $"Confirm only if CamPay shows that {selected?.AmountXaf:N0} XAF was received for {selected?.ReservationReference}. The driver gets a receipt."
+        : $"Confirm only if CamPay shows no completed payment for {selected?.ReservationReference}. The driver can then pay again.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        adminId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int pageNumber)
+    {
+        if (adminId is null) return;
+        try
+        {
+            items = await PaymentService.ListForReviewAsync(adminId, pageNumber, 20);
+            failed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading payments to review failed");
+            failed = true;
+        }
+    }
+
+    private void Select(PaymentReviewItem item, bool wasPaid)
+    {
+        selected = item;
+        paid = wasPaid;
+    }
+
+    private async Task ConfirmAsync(bool confirmed)
+    {
+        var item = selected;
+        selected = null;
+        if (!confirmed || item is null || adminId is null || busy) return;
+        busy = true;
+        try
+        {
+            await PaymentService.ResolveAsync(adminId, item.Id, paid);
+            Logger.LogInformation("Administrator {AdminId} marked payment {PaymentId} as {Result}", adminId, item.Id, paid ? "paid" : "not paid");
+            Alerts.Show(AlertKind.Success, $"Payment for {item.ReservationReference} marked as {(paid ? "paid" : "not paid")}.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Resolving payment {PaymentId} failed", item.Id);
+            Alerts.Show(AlertKind.Danger, "The result could not be saved. The list was reloaded; check the payment again.");
+        }
+        await LoadAsync(items?.PageNumber ?? 1);
+        busy = false;
+    }
+}

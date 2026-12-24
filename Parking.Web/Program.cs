@@ -23,22 +23,23 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddIdentityModule();
 builder.Services.AddCarParkModule();
 builder.Services.AddReservationModule();
-builder.Services.AddBillingModule(builder.Configuration);
+builder.Services.AddBillingModule(builder.Configuration, builder.Environment.IsDevelopment());
 
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    await IdentitySeeder.SeedAsync(scope.ServiceProvider);
+    await IdentitySeeder.SeedAsync(scope.ServiceProvider, includeTestAccounts: app.Environment.IsDevelopment());
 }
 // Configure the HTTP request pipeline.
+// Also in Development: users never see exception details, which include login cookies. The console logs them.
+app.UseExceptionHandler("/Error", createScopeForErrors: true);
 if (app.Environment.IsDevelopment())
 {
     app.UseMigrationsEndPoint();
 }
 else
 {
-    app.UseExceptionHandler("/Error", createScopeForErrors: true);
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
@@ -57,7 +58,7 @@ app.MapGet("/driver/receipts/{paymentId:guid}/download", async (
     if (payment?.ReceiptId is null || payment.Status != Parking.Data.Entities.PaymentStatus.Succeeded)
         return Results.NotFound();
     var pdf = Parking.Services.Implementations.ReceiptPdf.Create(payment);
-    return Results.File(pdf, "application/pdf", $"receipt-{payment.ReceiptId}.pdf");
+    return Results.File(pdf, "application/pdf", $"receipt-{payment.ReceiptNumber}.pdf");
 }).RequireAuthorization(policy => policy.RequireRole(AppRoles.Driver));
 
 app.MapStaticAssets();

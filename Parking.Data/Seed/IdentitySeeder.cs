@@ -16,7 +16,7 @@ public static class IdentitySeeder
         ("driver@parking.test",  "Driver#12345",  "Demo Driver",          "Driver"),
     ];
 
-    public static async Task SeedAsync(IServiceProvider services)
+    public static async Task SeedAsync(IServiceProvider services, bool includeTestAccounts)
     {
         var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
         var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
@@ -26,6 +26,9 @@ public static class IdentitySeeder
             if (!await roleManager.RoleExistsAsync(role))
                 await roleManager.CreateAsync(new IdentityRole(role));
         }
+
+        // The test passwords are public, so these accounts must never exist outside development.
+        if (!includeTestAccounts) return;
 
         foreach (var (email, password, name, role) in Accounts)
         {
@@ -43,10 +46,9 @@ public static class IdentitySeeder
                 if (!result.Succeeded)
                     throw new InvalidOperationException(
                         "Seeding " + email + " failed: " + string.Join("; ", result.Errors.Select(e => e.Description)));
-            }
 
-            if (!await userManager.IsInRoleAsync(user, role))
                 await userManager.AddToRoleAsync(user, role);
+            }
         }
     }
 }

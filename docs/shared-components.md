@@ -28,11 +28,16 @@ In a Razor page, pass the result to the pager and reload when the page changes.
   string when cleared. Reset the page number when the search changes.
 - `SortHeader` accepts a `Key`, `IsActive`, `Descending`, and
   `SortRequested`. Its child content is the column label.
-- `ConfirmDialog` accepts `Visible`, `Title`, `Message`, `ConfirmText`, and
-  `Responded`. The parent controls visibility and handles the response.
+- `ConfirmDialog` accepts `Visible`, `Title`, `Message`, `ConfirmText`,
+  `Danger`, and `Responded`. The parent controls visibility and handles the
+  response. Set `Danger="true"` when the action deletes or blocks something.
 - Inject `Parking.Web.Services.AlertService` and call
   `Show(AlertKind.Success, "Saved.")` to display a dismissible alert in the
-  layout. Alerts remain visible until dismissed.
+  layout. An alert stays until it is dismissed or the next one replaces it.
+- Put a table in `<div class="pk-table-box"><table class="table pk-table">` and give
+  each cell a `data-label`. On narrow screens each row becomes a labelled block.
+  Wrap the content of a cell in one element. Use `pk-num` for amounts. Copy the `role` attributes from `Vehicles.razor`.
+- Show saved UTC times with `ToCameroonTime()` from `Parking.Services.Extensions`.
 
 ## Database tests
 

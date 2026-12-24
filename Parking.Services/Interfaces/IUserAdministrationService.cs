@@ -8,6 +8,9 @@ public interface IUserAdministrationService
         string adminUserId, string? search, int pageNumber, int pageSize,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyDictionary<string, int>> CountByRoleAsync(
+        string adminUserId, CancellationToken cancellationToken = default);
+
     Task CreateStaffAsync(
         string adminUserId, CreateStaffRequest request,
         CancellationToken cancellationToken = default);
@@ -18,5 +21,9 @@ public interface IUserAdministrationService
 
     Task SetLockedAsync(
         string adminUserId, string userId, bool locked,
+        CancellationToken cancellationToken = default);
+
+    Task ResetPasswordAsync(
+        string adminUserId, string userId, string newPassword,
         CancellationToken cancellationToken = default);
 }

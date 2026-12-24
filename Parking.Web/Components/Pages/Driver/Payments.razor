@@ -2,10 +2,12 @@
 @attribute [Authorize(Roles = AppRoles.Driver)]
 @using System.Security.Claims
 @using Parking.Data.Entities
+@using Parking.Services.Extensions
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
 @inject AuthenticationStateProvider Auth
 @inject IPaymentService PaymentService
+@inject ILogger<Payments> Logger
 
 <PageTitle>Payments and receipts</PageTitle>
 <div class="pk-page-header">
@@ -20,33 +22,42 @@
     <h2>Payment history</h2>
     @if (items is null)
     {
-        <p class="muted">Loading payments...</p>
+        <p class="muted">@(error is null ? "Loading payments..." : "No payments loaded.")</p>
     }
-    else if (items.Count == 0)
+    else if (items.TotalCount == 0)
     {
         <div class="pk-empty"><strong>No payments yet</strong><p>Your payment history and receipts will appear here.</p></div>
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead><tr><th>Reservation</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                    @foreach (var item in items)
+        <div class="pk-table-box">
+            <table class="table pk-table align-middle" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader">Reservation</th><th role="columnheader">Date</th><th role="columnheader" class="pk-num">Amount</th><th role="columnheader">Status</th><th role="columnheader">Actions</th></tr></thead>
+                <tbody role="rowgroup">
+                    @foreach (var item in items.Items)
                     {
-                        <tr>
-                            <td>@item.ReservationReference</td>
-                            <td class="text-nowrap">@item.AmountXaf.ToString("N0") XAF</td>
-                            <td><span class="pk-badge @StatusClass(item.Status)">@item.Status</span></td>
-                            <td>
+                        <tr role="row" @key="item.Id">
+                            <td role="cell" data-label="Reservation">@item.ReservationReference</td>
+                            <td role="cell" data-label="Date">@item.CreatedAtUtc.ToCameroonTime()</td>
+                            <td role="cell" data-label="Amount" class="pk-num">@item.AmountXaf.ToString("N0") XAF</td>
+                            <td role="cell" data-label="Status">
+                                <div>
+                                    <span class="pk-badge @StatusClass(item.Status)">@StatusLabel(item.Status)</span>
+                                    @if (StatusHelp(item) is { } help)
+                                    {
+                                        <small>@help</small>
+                                    }
+                                </div>
+                            </td>
+                            <td role="cell" data-label="Actions">
                                 @if (item.Status == PaymentStatus.Pending)
                                 {
-                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy"
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Check status of {item.ReservationReference}")"
                                             @onclick="() => RefreshAsync(item.Id)">Check status</button>
                                 }
                                 @if (item.ReceiptId is not null)
                                 {
-                                    <a class="btn btn-sm btn-outline-primary" href="@($"driver/receipts/{item.Id}")">View receipt</a>
+                                    <a class="btn btn-sm btn-outline-primary" aria-label="@($"View receipt for {item.ReservationReference}")" href="@($"driver/receipts/{item.Id}")">View receipt</a>
                                 }
                             </td>
                         </tr>
@@ -54,14 +65,35 @@
                 </tbody>
             </table>
         </div>
+        <Pager PageNumber="@items.PageNumber" TotalPages="@items.TotalPages" PageChanged="LoadAsync" />
     }
 </section>
 
 @code {
+    private static string StatusLabel(PaymentStatus status) => status switch
+    {
+        PaymentStatus.Succeeded => "Paid",
+        PaymentStatus.ReviewRequired => "Being checked",
+        _ => status.ToString()
+    };
+
+    private static string? StatusHelp(PaymentItem item) => (item.Status, item.RefundStatus) switch
+    {
+        (PaymentStatus.Pending, _) => "Confirm the payment on your phone.",
+        (PaymentStatus.ReviewRequired, _) => "We are confirming this with CamPay. Do not pay again.",
+        (PaymentStatus.Failed, _) => "Payment not completed. You can pay again from your reservation.",
+        (_, RefundStatus.Paid) => $"{item.RefundXaf:N0} XAF refunded.",
+        (_, RefundStatus.Rejected) => $"Refund of {item.RefundXaf:N0} XAF was not approved.",
+        (_, RefundStatus.NoRefund) => "Cancelled too late for a refund.",
+        (_, RefundStatus.AwaitingApproval) => $"Refund of {item.RefundXaf:N0} XAF is waiting for approval.",
+        (_, not null) => $"Refund of {item.RefundXaf:N0} XAF is being processed.",
+        _ => null
+    };
+
     private static string StatusClass(PaymentStatus status) => status switch
     {
         PaymentStatus.Succeeded => "pk-badge--success",
-        PaymentStatus.Pending => "pk-badge--warning",
+        PaymentStatus.Pending or PaymentStatus.ReviewRequired => "pk-badge--warning",
         PaymentStatus.Failed => "pk-badge--danger",
         _ => "pk-badge--neutral"
     };
@@ -69,12 +101,26 @@
     private string? userId;
     private string? error;
     private bool busy;
-    private IReadOnlyList<PaymentItem>? items;
+    private PagedResult<PaymentItem>? items;
 
     protected override async Task OnInitializedAsync()
     {
         userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
-        items = userId is null ? [] : await PaymentService.ListAsync(userId);
+        await LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int pageNumber)
+    {
+        if (userId is null) return;
+        try
+        {
+            items = await PaymentService.ListAsync(userId, pageNumber, 20);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading payments failed");
+            error = "Your payments could not be loaded. Reload the page to try again.";
+        }
     }
 
     private async Task RefreshAsync(Guid id)
@@ -85,7 +131,7 @@
         try
         {
             await PaymentService.RefreshAsync(userId, id);
-            items = await PaymentService.ListAsync(userId);
+            await LoadAsync(items?.PageNumber ?? 1);
         }
         catch (Exception)
         {

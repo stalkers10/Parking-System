@@ -1,14 +1,81 @@
 @page "/admin"
 @attribute [Authorize(Roles = AppRoles.Administrator)]
+@using System.Security.Claims
+@using Parking.Services.Interfaces
+@inject AuthenticationStateProvider Auth
+@inject IUserAdministrationService UserAdministration
+@inject IRefundService RefundService
+@inject IPaymentService PaymentService
+@inject ILogger<AdminDashboard> Logger
 
 <PageTitle>Administrator dashboard</PageTitle>
 
-<div class="pk-page-header"><h1>Administrator dashboard</h1></div>
-
-<div class="pk-grid mb-4">
-    <StatCard Title="Users" Value="—" Hint="Count per role" />
-    <StatCard Title="Car parks" Value="—" Hint="Registered car parks" />
-    <StatCard Title="Reservations today" Value="—" Hint="All car parks" />
+<div class="pk-page-header">
+    <div><h1>Administrator dashboard</h1><p class="pk-page-description">Money that waits for a decision, and accounts by role.</p></div>
 </div>
 
-<PagePlaceholder Title="Dashboard content" Owner="Member 1" Requirements="FR-03" Branch="feature/admin-dashboard" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />
+@if (error)
+{
+    <div class="alert alert-danger" role="alert">The dashboard could not be loaded. Reload the page to try again.</div>
+}
+
+<section class="pk-card pk-section">
+    <h2>Needs your attention</h2>
+    @if (refunds == 0 && payments == 0)
+    {
+        <p class="muted mb-0">No refund or payment waits for a decision.</p>
+    }
+    else if (refunds is null || payments is null)
+    {
+        <p class="muted mb-0">@(error ? "Not loaded." : "Loading...")</p>
+    }
+    else
+    {
+        <ul class="pk-queue">
+            @if (refunds > 0)
+            {
+                <li><a href="admin/refunds"><span>@refunds @(refunds == 1 ? "refund needs" : "refunds need") a decision</span><span class="pk-queue-action">Review refunds</span></a></li>
+            }
+            @if (payments > 0)
+            {
+                <li><a href="admin/payments"><span>@payments @(payments == 1 ? "payment has" : "payments have") an unknown result</span><span class="pk-queue-action">Check payments</span></a></li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="pk-section">
+<div class="pk-section-heading"><h2>Accounts</h2><a href="admin/users">Manage users and staff</a></div>
+<div class="pk-grid">
+    <StatCard Title="Drivers" Value="@Count(AppRoles.Driver)" Hint="Customer accounts" />
+    <StatCard Title="Parking agents" Value="@Count(AppRoles.Agent)" Hint="Staff accounts" />
+    <StatCard Title="Parking managers" Value="@Count(AppRoles.Manager)" Hint="Staff accounts" />
+    <StatCard Title="Administrators" Value="@Count(AppRoles.Administrator)" Hint="Staff accounts" />
+</div>
+</section>
+
+@code {
+    private IReadOnlyDictionary<string, int>? counts;
+    private int? refunds;
+    private int? payments;
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        try
+        {
+            refunds = (await RefundService.ListForAdminAsync(userId, 1, 1, needsActionOnly: true)).TotalCount;
+            payments = (await PaymentService.ListForReviewAsync(userId, 1, 1)).TotalCount;
+            counts = await UserAdministration.CountByRoleAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading the dashboard failed");
+            error = true;
+        }
+    }
+
+    private string Count(string role) => counts?.GetValueOrDefault(role).ToString("N0") ?? "—";
+}

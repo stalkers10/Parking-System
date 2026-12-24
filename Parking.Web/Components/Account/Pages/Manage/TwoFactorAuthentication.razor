@@ -12,9 +12,11 @@
 <PageTitle>Two-factor authentication (2FA)</PageTitle>
 
 <StatusMessage />
-<h3>Two-factor authentication (2FA)</h3>
+<h2>Two-factor authentication (2FA)</h2>
+<p>After your password, you also enter a code from an app on your phone. A stolen password is then not enough to log in.</p>
 @if (canTrack)
 {
+    <p>Status: <span class="pk-badge @(is2faEnabled ? "pk-badge--success" : "pk-badge--neutral")">@(is2faEnabled ? "On" : "Off")</span></p>
     if (is2faEnabled)
     {
         if (recoveryCodesLeft == 0)
@@ -43,23 +45,23 @@
         {
             <form style="display: inline-block" @formname="forget-browser" @onsubmit="OnSubmitForgetBrowserAsync" method="post">
                 <AntiforgeryToken />
-                <button type="submit" class="btn btn-primary">Forget this browser</button>
+                <button type="submit" class="btn btn-outline-primary">Forget this browser</button>
             </form>
         }
 
-        <a href="Account/Manage/Disable2fa" class="btn btn-primary">Disable 2FA</a>
-        <a href="Account/Manage/GenerateRecoveryCodes" class="btn btn-primary">Reset recovery codes</a>
+        <a href="Account/Manage/Disable2fa" class="btn btn-outline-danger">Disable 2FA</a>
+        <a href="Account/Manage/GenerateRecoveryCodes" class="btn btn-outline-primary">Reset recovery codes</a>
     }
 
-    <h4>Authenticator app</h4>
+    <h3>Authenticator app</h3>
     @if (!hasAuthenticator)
     {
         <a href="Account/Manage/EnableAuthenticator" class="btn btn-primary">Add authenticator app</a>
     }
     else
     {
-        <a href="Account/Manage/EnableAuthenticator" class="btn btn-primary">Set up authenticator app</a>
-        <a href="Account/Manage/ResetAuthenticator" class="btn btn-primary">Reset authenticator app</a>
+        <a href="Account/Manage/EnableAuthenticator" class="btn btn-outline-primary">Set up authenticator app</a>
+        <a href="Account/Manage/ResetAuthenticator" class="btn btn-outline-danger">Reset authenticator app</a>
     }
 }
 else
@@ -101,7 +103,7 @@ else
         await SignInManager.ForgetTwoFactorClientAsync();
 
         RedirectManager.RedirectToCurrentPageWithStatus(
-            "The current browser has been forgotten. When you login again from this browser you will be prompted for your 2fa code.",
+            "The current browser has been forgotten. The next login from this browser asks for a code again.",
             HttpContext);
     }
 }

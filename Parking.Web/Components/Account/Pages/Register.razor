@@ -1,46 +1,46 @@
 ﻿@page "/Account/Register"
 
 @using System.ComponentModel.DataAnnotations
-@using System.Text
-@using System.Text.Encodings.Web
 @using Microsoft.AspNetCore.Identity
-@using Microsoft.AspNetCore.WebUtilities
 @using Parking.Data
 @using Parking.Data.Entities
+@using Parking.Web.Extensions
 
 @inject UserManager<ApplicationUser> UserManager
 @inject IUserStore<ApplicationUser> UserStore
 @inject SignInManager<ApplicationUser> SignInManager
-@inject IEmailSender<ApplicationUser> EmailSender
 @inject ILogger<Register> Logger
-@inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 
 <PageTitle>Create an account</PageTitle>
 
-<AccountShell Eyebrow="Get started" Title="Create an account" Description="Register for your driver account to manage parking reservations.">
+<AccountShell Title="Create an account" Description="Register for your driver account to manage parking reservations.">
     <StatusMessage Message="@Message" />
     <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register" class="account-form">
         <DataAnnotationsValidator />
-        <ValidationSummary class="text-danger" role="alert" />
+        <div class="account-field">
+            <label for="Input.FullName" class="form-label">Full name</label>
+            <InputText @bind-Value="Input.FullName" id="Input.FullName" class="form-control" autocomplete="name" aria-required="true" aria-describedby="name-error" placeholder="Your first and last name" />
+            <ValidationMessage id="name-error" For="() => Input.FullName" class="text-danger" />
+        </div>
         <div class="account-field">
             <label for="Input.Email" class="form-label">Email address</label>
-            <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
-            <ValidationMessage For="() => Input.Email" class="text-danger" />
+            <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" aria-describedby="email-error" placeholder="name@example.com" />
+            <ValidationMessage id="email-error" For="() => Input.Email" class="text-danger" />
         </div>
         <div class="account-field">
             <label for="Input.Password" class="form-label">Password</label>
-            <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="Create a password" />
-            <ValidationMessage For="() => Input.Password" class="text-danger" />
+            <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="password-hint password-error" placeholder="Create a password" />
+            <small id="password-hint" class="muted">@IdentityModuleExtensions.PasswordHint</small>
+            <ValidationMessage id="password-error" For="() => Input.Password" class="text-danger" />
         </div>
         <div class="account-field">
             <label for="Input.ConfirmPassword" class="form-label">Confirm password</label>
-            <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="Repeat your password" />
-            <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
+            <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="confirm-error" placeholder="Repeat your password" />
+            <ValidationMessage id="confirm-error" For="() => Input.ConfirmPassword" class="text-danger" />
         </div>
         <button type="submit" class="btn btn-primary account-submit">Create account</button>
     </EditForm>
-    <ExternalLoginPicker HideWhenEmpty="true" />
     <p class="account-switch">Already have an account? <a href="Account/Login">Log in</a></p>
 </AccountShell>
 
@@ -53,7 +53,13 @@
     [SupplyParameterFromQuery]
     private string? ReturnUrl { get; set; }
 
-    private string? Message => identityErrors is null ? null : $"Error: {string.Join(", ", identityErrors.Select(error => error.Description))}";
+    private string? Message => identityErrors is null ? null : $"Error: {string.Join(" ", identityErrors.Select(Explain).Distinct())}";
+
+    // The email is also the user name, so a taken email raises both errors.
+    private static string Explain(IdentityError error) =>
+        error.Code is nameof(IdentityErrorDescriber.DuplicateUserName) or nameof(IdentityErrorDescriber.DuplicateEmail)
+            ? "An account with this email address already exists. Log in instead."
+            : error.Description;
 
     protected override void OnInitialized()
     {
@@ -63,6 +69,7 @@
     public async Task RegisterUser(EditContext editContext)
     {
         var user = CreateUser();
+        user.FullName = Input.FullName.Trim();
 
         await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
         var emailStore = GetEmailStore();
@@ -76,28 +83,10 @@
         }
 
         Logger.LogInformation("User created a new account with password.");
-        await UserManager.AddToRoleAsync(user, "Driver");
+        await UserManager.AddToRoleAsync(user, AppRoles.Driver);
 
-        var userId = await UserManager.GetUserIdAsync(user);
-        var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
-        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-        var callbackUrl = NavigationManager.GetUriWithQueryParameters(
-            NavigationManager.ToAbsoluteUri("Account/ConfirmEmail").AbsoluteUri,
-            new Dictionary<string, object?> { ["userId"] = userId, ["code"] = code, ["returnUrl"] = ReturnUrl });
-
-        await EmailSender.SendConfirmationLinkAsync(user, Input.Email, HtmlEncoder.Default.Encode(callbackUrl));
-
-        if (UserManager.Options.SignIn.RequireConfirmedAccount)
-        {
-            RedirectManager.RedirectTo(
-                "Account/RegisterConfirmation",
-                new() { ["email"] = Input.Email, ["returnUrl"] = ReturnUrl });
-        }
-        else
-        {
-            await SignInManager.SignInAsync(user, isPersistent: false);
-            RedirectManager.RedirectTo(ReturnUrl);
-        }
+        await SignInManager.SignInAsync(user, isPersistent: false);
+        RedirectManager.RedirectTo(ReturnUrl);
     }
 
     private ApplicationUser CreateUser()
@@ -124,20 +113,25 @@
 
     private sealed class InputModel
     {
-        [Required]
-        [EmailAddress]
+        [Required(ErrorMessage = "Enter your full name.")]
+        [StringLength(100, MinimumLength = 2, ErrorMessage = "Your full name must have 2 to 100 characters.")]
+        [Display(Name = "Full name")]
+        public string FullName { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter your email address.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address, such as name@example.com.")]
         [Display(Name = "Email")]
         public string Email { get; set; } = "";
 
-        [Required]
-        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at max {1} characters long.", MinimumLength = 6)]
+        [Required(ErrorMessage = "Enter a password.")]
+        [StringLength(100, ErrorMessage = "The password must have {2} to {1} characters.", MinimumLength = 8)]
         [DataType(DataType.Password)]
         [Display(Name = "Password")]
         public string Password { get; set; } = "";
 
         [DataType(DataType.Password)]
         [Display(Name = "Confirm password")]
-        [Compare("Password", ErrorMessage = "The password and confirmation password do not match.")]
+        [Compare("Password", ErrorMessage = "The two passwords do not match.")]
         public string ConfirmPassword { get; set; } = "";
     }
 }

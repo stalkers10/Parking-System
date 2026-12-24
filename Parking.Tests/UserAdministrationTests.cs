@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Parking.Data;
 using Parking.Data.Entities;
+using Parking.Data.Seed;
 using Parking.Services.Implementations;
 using Parking.Services.Interfaces;
 using Parking.Services.Models;
@@ -65,21 +66,125 @@ public sealed class UserAdministrationTests
 
         var stamp = agent.SecurityStamp;
         await fixture.Service.SetRoleAsync(fixture.AdminId, agent.Id, AppRoles.Manager);
+        agent = (await users.FindByEmailAsync("agent@example.test"))!;
         Assert.NotEqual(stamp, agent.SecurityStamp);
         stamp = agent.SecurityStamp;
         Assert.Contains(AppRoles.Manager, await users.GetRolesAsync(agent));
         Assert.DoesNotContain(AppRoles.Agent, await users.GetRolesAsync(agent));
 
         await fixture.Service.SetLockedAsync(fixture.AdminId, agent.Id, true);
+        agent = (await users.FindByEmailAsync("agent@example.test"))!;
         Assert.True(await users.IsLockedOutAsync(agent));
         Assert.NotEqual(stamp, agent.SecurityStamp);
         await fixture.Service.SetLockedAsync(fixture.AdminId, agent.Id, false);
+        agent = (await users.FindByEmailAsync("agent@example.test"))!;
         Assert.False(await users.IsLockedOutAsync(agent));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => fixture.Service.SetLockedAsync(fixture.AdminId, fixture.AdminId, true));
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => fixture.Service.SetRoleAsync(fixture.AdminId, fixture.AdminId, AppRoles.Agent));
+    }
+
+    [Fact]
+    public async Task CountByRole_CountsEachRole_AndRejectsNonAdministrators()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        foreach (var email in new[] { "one@example.test", "two@example.test" })
+            await fixture.Service.CreateStaffAsync(fixture.AdminId,
+                new CreateStaffRequest(email, "A Parking Agent", "Agent#12345", AppRoles.Agent));
+
+        var counts = await fixture.Service.CountByRoleAsync(fixture.AdminId);
+        Assert.Equal(1, counts[AppRoles.Administrator]);
+        Assert.Equal(2, counts[AppRoles.Agent]);
+        Assert.False(counts.ContainsKey(AppRoles.Driver));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.CountByRoleAsync("someone-else"));
+    }
+
+    [Fact]
+    public async Task LockedOrDemotedAdministrator_LosesAccessOnAnAlreadyOpenPage()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var users = fixture.Scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var second = await CreateUserAsync(users, "second@example.test", "Second Admin");
+        await fixture.Service.SetRoleAsync(fixture.AdminId, second.Id, AppRoles.Administrator);
+
+        await using var openPage = fixture.NewScope();
+        var openService = openPage.ServiceProvider.GetRequiredService<IUserAdministrationService>();
+        await openService.ListAsync(second.Id, null, 1, 10);
+
+        await fixture.Service.SetLockedAsync(fixture.AdminId, second.Id, true);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => openService.SetLockedAsync(second.Id, second.Id, false));
+
+        await fixture.Service.SetLockedAsync(fixture.AdminId, second.Id, false);
+        await openService.ListAsync(second.Id, null, 1, 10);
+        await fixture.Service.SetRoleAsync(fixture.AdminId, second.Id, AppRoles.Driver);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => openService.ListAsync(second.Id, null, 1, 10));
+    }
+
+    [Fact]
+    public async Task ResetPassword_ReplacesPassword_AndKeepsTheOldOneWhenTheNewOneIsWeak()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var users = fixture.Scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var id = (await CreateUserAsync(users, "driver@example.test", "Driver")).Id;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Service.ResetPasswordAsync(fixture.AdminId, id, "weak"));
+        Assert.True(await CheckPasswordAsync(fixture, id, "Driver#12345"));
+
+        await fixture.Service.ResetPasswordAsync(fixture.AdminId, id, "Changed#12345");
+        Assert.True(await CheckPasswordAsync(fixture, id, "Changed#12345"));
+        Assert.False(await CheckPasswordAsync(fixture, id, "Driver#12345"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => fixture.Service.ResetPasswordAsync(id, fixture.AdminId, "Changed#12345"));
+    }
+
+    [Fact]
+    public async Task ResetPassword_TurnsOffTwoFactorLogin()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var users = fixture.Scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var driver = await CreateUserAsync(users, "driver@example.test", "Driver");
+        await users.ResetAuthenticatorKeyAsync(driver);
+        await users.SetTwoFactorEnabledAsync(driver, true);
+        await users.GenerateNewTwoFactorRecoveryCodesAsync(driver, 10);
+        var oldKey = await users.GetAuthenticatorKeyAsync(driver);
+
+        await fixture.Service.ResetPasswordAsync(fixture.AdminId, driver.Id, "Changed#12345");
+
+        await using var scope = fixture.NewScope();
+        var fresh = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var saved = (await fresh.FindByIdAsync(driver.Id))!;
+        Assert.False(saved.TwoFactorEnabled);
+        Assert.NotEqual(oldKey, await fresh.GetAuthenticatorKeyAsync(saved));
+        Assert.Equal(0, await fresh.CountRecoveryCodesAsync(saved));
+    }
+
+    [Fact]
+    public async Task Seeder_KeepsChangedRoles_AndSkipsTestAccountsOutsideDevelopment()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var users = fixture.Scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        await IdentitySeeder.SeedAsync(fixture.Scope.ServiceProvider, includeTestAccounts: false);
+        Assert.Null(await users.FindByEmailAsync("agent@parking.test"));
+
+        await IdentitySeeder.SeedAsync(fixture.Scope.ServiceProvider, includeTestAccounts: true);
+        var agent = await users.FindByEmailAsync("agent@parking.test");
+        Assert.NotNull(agent);
+        await fixture.Service.SetRoleAsync(fixture.AdminId, agent.Id, AppRoles.Manager);
+        await IdentitySeeder.SeedAsync(fixture.Scope.ServiceProvider, includeTestAccounts: true);
+        Assert.Equal([AppRoles.Manager], await users.GetRolesAsync(agent));
+    }
+
+    private static async Task<bool> CheckPasswordAsync(Fixture fixture, string userId, string password)
+    {
+        await using var scope = fixture.NewScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        return await users.CheckPasswordAsync((await users.FindByIdAsync(userId))!, password);
     }
 
     private static async Task<ApplicationUser> CreateUserAsync(
@@ -106,6 +211,7 @@ public sealed class UserAdministrationTests
 
         public AsyncServiceScope Scope { get; }
         public string AdminId { get; }
+        public AsyncServiceScope NewScope() => provider.CreateAsyncScope();
         public IUserAdministrationService Service =>
             Scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
 

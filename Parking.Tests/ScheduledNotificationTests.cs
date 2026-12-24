@@ -26,11 +26,11 @@ public class ScheduledNotificationTests
         await service.ScheduleReservationEndAsync("driver", "booking-1", end);
         await service.ScheduleReservationEndAsync("driver", "booking-1", end);
         Assert.Equal(0, await service.UnreadCountAsync("driver"));
-        Assert.Empty(await service.ListAsync("driver"));
+        Assert.Empty((await service.ListAsync("driver", 1, 20)).Items);
 
         clock.Now = clock.Now.AddMinutes(45);
         Assert.Equal(1, await service.UnreadCountAsync("driver"));
-        Assert.Single(await service.ListAsync("driver"));
+        Assert.Single((await service.ListAsync("driver", 1, 20)).Items);
 
         await service.NotifyOverstayAsync("driver", "booking-1");
         await service.NotifyOverstayAsync("driver", "booking-1");
@@ -50,6 +50,6 @@ public class ScheduledNotificationTests
 
         await service.CancelReservationReminderAsync("driver", "booking-1");
         clock.Now = clock.Now.AddHours(1);
-        Assert.Empty(await service.ListAsync("driver"));
+        Assert.Empty((await service.ListAsync("driver", 1, 20)).Items);
     }
 }

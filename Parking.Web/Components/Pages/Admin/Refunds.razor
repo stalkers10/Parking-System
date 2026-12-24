@@ -2,50 +2,73 @@
 @attribute [Authorize(Roles = AppRoles.Administrator)]
 @using System.Security.Claims
 @using Parking.Data.Entities
+@using Parking.Services.Extensions
+@using Parking.Services.Implementations
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
+@using Parking.Web.Services
 @inject AuthenticationStateProvider Auth
 @inject IRefundService RefundService
+@inject RefundPolicy Policy
+@inject AlertService Alerts
+@inject ILogger<Refunds> Logger
 
 <PageTitle>Refund approvals</PageTitle>
 <div class="pk-page-header">
     <div><h1>Refund approvals</h1><p class="pk-page-description">Review cancellation refunds before sending money through CamPay.</p></div>
-    <button class="btn btn-outline-primary" @onclick="LoadAsync" disabled="@busy">Refresh</button>
+    <button class="btn btn-outline-primary" @onclick="() => LoadAsync(items?.PageNumber ?? 1)" disabled="@busy">Refresh</button>
 </div>
 
-@if (message is not null)
-{
-    <div class="alert alert-info" role="status">@message</div>
-}
 <section class="pk-card pk-section">
-    <h2>Refund requests</h2>
-    @if (items is null)
+    <div class="pk-section-heading">
+        <div><h2>Refund requests</h2><p class="pk-page-description">Full refund when cancelled at least @Policy.FullRefundMinutes minutes before the start, otherwise @Policy.LateRefundPercent%.</p></div>
+        <div class="btn-group" role="group" aria-label="Show">
+            <button type="button" class="btn @(needsAction ? "btn-primary" : "btn-outline-primary")" aria-pressed="@(needsAction ? "true" : "false")" disabled="@busy" @onclick="() => FilterAsync(true)">Needs action</button>
+            <button type="button" class="btn @(needsAction ? "btn-outline-primary" : "btn-primary")" aria-pressed="@(needsAction ? "false" : "true")" disabled="@busy" @onclick="() => FilterAsync(false)">All</button>
+        </div>
+    </div>
+    @if (failed)
+    {
+        <div class="alert alert-danger" role="alert">Refund requests could not be loaded. Select Refresh to try again.</div>
+    }
+    else if (items is null)
     {
         <p class="muted">Loading requests...</p>
     }
-    else if (items.Count == 0)
+    else if (items.TotalCount == 0)
     {
-        <div class="pk-empty"><strong>No refund requests</strong><p>Cancellation refund requests will appear here.</p></div>
+        <div class="pk-empty"><strong>@(needsAction ? "Nothing to review" : "No refund requests")</strong><p>Cancellation refund requests will appear here.</p></div>
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle">
-                <thead><tr><th>Reservation</th><th>Driver</th><th>Paid</th><th>Refund</th><th>Status</th><th>Review</th></tr></thead>
-                <tbody>
-                    @foreach (var item in items)
+        <div class="pk-table-box">
+            <table class="table pk-table align-middle" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader">Reservation</th><th role="columnheader">Driver</th><th role="columnheader" class="pk-num">Refund</th><th role="columnheader">Status</th><th role="columnheader">Review</th></tr></thead>
+                <tbody role="rowgroup">
+                    @foreach (var item in items.Items)
                     {
-                        <tr>
-                            <td>@item.ReservationReference</td>
-                            <td>@item.UserId</td>
-                            <td class="text-nowrap">@item.OriginalAmountXaf.ToString("N0") XAF</td>
-                            <td class="text-nowrap">@item.AmountXaf.ToString("N0") XAF</td>
-                            <td><span class="pk-badge @(item.Status == RefundStatus.Paid ? "pk-badge--success" : "pk-badge--neutral")">@item.Status</span></td>
-                            <td>
+                        <tr role="row" @key="item.Id">
+                            <td role="cell" data-label="Reservation"><div>@item.ReservationReference<small>Requested @item.RequestedAtUtc.ToCameroonTime()</small></div></td>
+                            <td role="cell" data-label="Driver"><div>@item.Driver<small>@(item.PayerPhone ?? "No payer number")</small></div></td>
+                            <td role="cell" data-label="Refund" class="pk-num"><div>@item.AmountXaf.ToString("N0") XAF<small>of @item.OriginalAmountXaf.ToString("N0") XAF paid</small></div></td>
+                            <td role="cell" data-label="Status"><span class="pk-badge @StatusClass(item.Status)">@StatusLabel(item.Status)</span></td>
+                            <td role="cell" data-label="Review">
                                 @if (item.Status == RefundStatus.AwaitingApproval)
                                 {
-                                    <button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => Select(item, true)">Approve</button>
-                                    <button class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => Select(item, false)">Reject</button>
+                                    <div class="pk-row-actions">
+                                        <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Approve refund for {item.ReservationReference}")" @onclick="() => Select(item, Decision.Approve)">Approve</button>
+                                        <button class="btn btn-sm btn-outline-secondary" disabled="@busy" aria-label="@($"Reject refund for {item.ReservationReference}")" @onclick="() => Select(item, Decision.Reject)">Reject</button>
+                                    </div>
+                                }
+                                else if (item.Status == RefundStatus.ReviewRequired)
+                                {
+                                    <div>
+                                        <small>Look up in CamPay: <span class="pk-lookup">@item.Id</span></small>
+                                        <div class="pk-row-actions">
+                                            <button class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Money was sent for {item.ReservationReference}")" @onclick="() => Select(item, Decision.Sent)">Money was sent</button>
+                                            <button class="btn btn-sm btn-outline-secondary" disabled="@busy" aria-label="@($"Money was not sent for {item.ReservationReference}")" @onclick="() => Select(item, Decision.NotSent)">Money was not sent</button>
+                                        </div>
+                                    </div>
                                 }
                             </td>
                         </tr>
@@ -53,42 +76,82 @@
                 </tbody>
             </table>
         </div>
+        <Pager PageNumber="@items.PageNumber" TotalPages="@items.TotalPages" PageChanged="LoadAsync" />
     }
 </section>
-<ConfirmDialog Visible="@(selected is not null)" Title="@(approving ? "Approve refund" : "Reject refund")"
-               Message="@ConfirmationMessage" ConfirmText="@(approving ? "Approve withdrawal" : "Reject request")"
+<ConfirmDialog Visible="@(selected is not null)" Title="@Dialog.Title" Message="@Dialog.Message" ConfirmText="@Dialog.Confirm" Danger="@(decision == Decision.Reject)"
                Responded="ConfirmAsync" />
 
 @code {
+    private enum Decision { Approve, Reject, Sent, NotSent }
+
     private string? adminId;
-    private string? message;
     private bool busy;
-    private bool approving;
+    private bool failed;
+    private bool needsAction = true;
+    private Decision decision;
     private RefundItem? selected;
-    private IReadOnlyList<RefundItem>? items;
-    private string ConfirmationMessage => selected is null ? "" : approving
-        ? $"Send {selected.AmountXaf:N0} XAF to the original payer for {selected.ReservationReference}?"
-        : $"Reject the refund request for {selected.ReservationReference}?";
+    private PagedResult<RefundItem>? items;
+    private (string Title, string Message, string Confirm) Dialog => decision switch
+    {
+        Decision.Approve => ("Approve refund",
+            $"Send {selected?.AmountXaf:N0} XAF to {selected?.PayerPhone ?? "the payer"} ({selected?.Driver}) for {selected?.ReservationReference}? This cannot be undone here.", $"Send {selected?.AmountXaf:N0} XAF"),
+        Decision.Reject => ("Reject refund",
+            $"Reject the refund of {selected?.AmountXaf:N0} XAF for {selected?.ReservationReference}? The driver is told that it was not approved.", "Reject refund"),
+        Decision.Sent => ("Money was sent",
+            $"Confirm only if CamPay shows that {selected?.AmountXaf:N0} XAF was sent for {selected?.ReservationReference}. The driver is told that the refund is paid.", "Mark as paid"),
+        _ => ("Money was not sent",
+            $"Confirm only if CamPay shows no completed withdrawal for {selected?.ReservationReference}. The request goes back to approval, and approving it again sends the money.", "Return to approval")
+    };
+
+    private static string StatusLabel(RefundStatus status) => status switch
+    {
+        RefundStatus.AwaitingApproval => "Awaiting approval",
+        RefundStatus.ReviewRequired => "Check in CamPay",
+        RefundStatus.NoRefund => "No refund",
+        _ => status.ToString()
+    };
+
+    private static string StatusClass(RefundStatus status) => status switch
+    {
+        RefundStatus.Paid => "pk-badge--success",
+        RefundStatus.AwaitingApproval or RefundStatus.ReviewRequired => "pk-badge--warning",
+        _ => "pk-badge--neutral"
+    };
 
     protected override async Task OnInitializedAsync()
     {
         adminId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
-        await LoadAsync();
+        await LoadAsync(1);
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(int pageNumber)
     {
         if (adminId is null) return;
         busy = true;
-        try { items = await RefundService.ListForAdminAsync(adminId); }
-        catch (Exception) { message = "Refund requests could not be loaded."; }
+        try
+        {
+            items = await RefundService.ListForAdminAsync(adminId, pageNumber, 20, needsAction);
+            failed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading refunds failed");
+            failed = true;
+        }
         finally { busy = false; }
     }
 
-    private void Select(RefundItem item, bool approve)
+    private Task FilterAsync(bool onlyNeedsAction)
+    {
+        needsAction = onlyNeedsAction;
+        return LoadAsync(1);
+    }
+
+    private void Select(RefundItem item, Decision choice)
     {
         selected = item;
-        approving = approve;
+        decision = choice;
     }
 
     private async Task ConfirmAsync(bool confirmed)
@@ -97,17 +160,37 @@
         selected = null;
         if (!confirmed || item is null || adminId is null || busy) return;
         busy = true;
-        message = null;
         try
         {
-            if (approving) await RefundService.ApproveAsync(adminId, item.Id);
-            else await RefundService.RejectAsync(adminId, item.Id);
-            message = approving ? "Approved. The withdrawal is being processed." : "Refund rejected.";
+            switch (decision)
+            {
+                case Decision.Approve:
+                    await RefundService.ApproveAsync(adminId, item.Id);
+                    Alerts.Show(AlertKind.Success, $"{item.AmountXaf:N0} XAF is on its way to {item.PayerPhone}.");
+                    break;
+                case Decision.Reject:
+                    await RefundService.RejectAsync(adminId, item.Id);
+                    Alerts.Show(AlertKind.Success, $"Refund for {item.ReservationReference} rejected. The driver was told.");
+                    break;
+                default:
+                    await RefundService.ResolveAsync(adminId, item.Id, paid: decision == Decision.Sent);
+                    Alerts.Show(AlertKind.Success, decision == Decision.Sent ? "Refund marked as paid." : "The request is waiting for approval again.");
+                    break;
+            }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            message = "The action could not be completed. Refresh and review the request before taking further action.";
+            Logger.LogError(ex, "Refund action {Decision} failed for {RefundId}", decision, item.Id);
+            await LoadAsync(items?.PageNumber ?? 1);
+            var now = failed ? null : items?.Items.FirstOrDefault(x => x.Id == item.Id);
+            // After a failed approval only an untouched request proves that no money left.
+            if (decision == Decision.Approve && now?.Status != RefundStatus.AwaitingApproval)
+                Alerts.Show(AlertKind.Warning, $"The refund for {item.ReservationReference} is not confirmed. The money may have been sent. Check it in CamPay before trying again.");
+            else
+                Alerts.Show(AlertKind.Danger, ex is InvalidOperationException ? ex.Message : "The action could not be completed. Check the request, then try again.");
+            busy = false;
+            return;
         }
-        finally { await LoadAsync(); busy = false; }
+        await LoadAsync(items?.PageNumber ?? 1);
     }
 }

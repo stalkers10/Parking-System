@@ -2,13 +2,15 @@
 @implements IDisposable
 @inject AlertService Alerts
 
-@foreach (var message in Alerts.Messages)
-{
-    <div class="alert alert-@message.Kind.ToString().ToLowerInvariant() alert-dismissible" role="alert">
-        @message.Text
-        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Alerts.Dismiss(message.Id)"></button>
-    </div>
-}
+<div class="pk-alerts" aria-live="polite">
+    @foreach (var message in Alerts.Messages)
+    {
+        <div @key="message.Id" class="alert alert-@message.Kind.ToString().ToLowerInvariant() alert-dismissible" role="@(message.Kind == AlertKind.Danger ? "alert" : null)">
+            @message.Text
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Alerts.Dismiss(message.Id)"></button>
+        </div>
+    }
+</div>
 
 @code {
     protected override void OnInitialized() => Alerts.Changed += Refresh;

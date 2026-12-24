@@ -1,17 +1,17 @@
 ﻿@inherits LayoutComponentBase
 @layout Parking.Web.Components.Layout.MainLayout
 
-<h1>Manage your account</h1>
+<div class="pk-page-header">
+    <div><h1>Manage your account</h1><p class="pk-page-description">Change your account settings.</p></div>
+</div>
 
-<div>
-    <h2>Change your account settings</h2>
-    <hr />
-    <div class="row">
-        <div class="col-lg-3">
-            <ManageNavMenu />
-        </div>
-        <div class="col-lg-9">
+<div class="row g-3">
+    <nav class="col-lg-3" aria-label="Account settings">
+        <ManageNavMenu />
+    </nav>
+    <div class="col-lg-9">
+        <section class="pk-card account-settings">
             @Body
-        </div>
+        </section>
     </div>
 </div>

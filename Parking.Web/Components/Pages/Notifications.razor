@@ -1,65 +1,108 @@
 @page "/notifications"
 @attribute [Authorize]
 @using System.Security.Claims
+@using Parking.Services.Extensions
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
 @inject AuthenticationStateProvider Auth
 @inject INotificationService NotificationService
+@inject ILogger<Notifications> Logger
 
 <PageTitle>Notifications</PageTitle>
 <div class="pk-page-header">
     <div><h1>Notifications</h1><p class="pk-page-description">Updates about your parking activity.</p></div>
-    @if (items is not null)
+    @if (unread > 0)
     {
-        <span class="pk-badge pk-badge--info">@items.Count(x => x.ReadAtUtc is null) unread</span>
+        <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => MarkAsync(null)">Mark all @unread as read</button>
     }
 </div>
 
 <section class="pk-card pk-section">
     <h2>Recent updates</h2>
+    @if (failed)
+    {
+        <div class="alert alert-danger" role="alert">Your notifications could not be updated. Reload the page to try again.</div>
+    }
     @if (items is null)
     {
-        <p class="muted">Loading notifications...</p>
+        <p class="muted">@(failed ? "No notifications loaded." : "Loading notifications...")</p>
     }
-    else if (items.Count == 0)
+    else if (items.TotalCount == 0)
     {
         <div class="pk-empty"><strong>No notifications yet</strong><p>Payment and reservation updates will appear here.</p></div>
     }
     else
     {
         <div class="pk-record-list">
-            @foreach (var item in items)
+            @foreach (var item in items.Items)
             {
-                <article class="pk-record @(item.ReadAtUtc is null ? "pk-record--unread" : "")">
+                <article @key="item.Id" class="pk-record @(item.ReadAtUtc is null ? "pk-record--unread" : "")">
                     <div>
-                        <span class="pk-badge @(item.ReadAtUtc is null ? "pk-badge--info" : "pk-badge--neutral")">@(item.ReadAtUtc is null ? "Unread" : "Read")</span>
-                        <p class="pk-record-text">@item.Message</p>
-                        <small class="muted">@DateTime.SpecifyKind(item.CreatedAtUtc, DateTimeKind.Utc).ToString("yyyy-MM-dd HH:mm") UTC</small>
+                        <p class="pk-record-text">
+                            @if (item.ReadAtUtc is null)
+                            {
+                                <span class="visually-hidden">Unread:</span>
+                            }
+                            @item.Message
+                        </p>
+                        <small class="muted">@item.CreatedAtUtc.ToCameroonTime()</small>
                     </div>
                     @if (item.ReadAtUtc is null)
                     {
-                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => MarkReadAsync(item.Id)">Mark as read</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" disabled="@busy" aria-label="@($"Mark as read: {item.Message}")" @onclick="() => MarkAsync(item.Id)">Mark as read</button>
                     }
                 </article>
             }
         </div>
+        <Pager PageNumber="@items.PageNumber" TotalPages="@items.TotalPages" PageChanged="LoadAsync" />
     }
 </section>
 
 @code {
     private string? userId;
-    private IReadOnlyList<NotificationItem>? items;
+    private int unread;
+    private bool busy;
+    private bool failed;
+    private PagedResult<NotificationItem>? items;
 
     protected override async Task OnInitializedAsync()
     {
         userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
-        items = userId is null ? [] : await NotificationService.ListAsync(userId);
+        await LoadAsync(1);
     }
 
-    private async Task MarkReadAsync(int id)
+    private async Task LoadAsync(int pageNumber)
     {
         if (userId is null) return;
-        await NotificationService.MarkReadAsync(userId, id);
-        items = await NotificationService.ListAsync(userId);
+        try
+        {
+            unread = await NotificationService.UnreadCountAsync(userId);
+            items = await NotificationService.ListAsync(userId, pageNumber, 20);
+            failed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading notifications failed");
+            failed = true;
+        }
+    }
+
+    // No id marks everything as read.
+    private async Task MarkAsync(int? id)
+    {
+        if (userId is null || busy) return;
+        busy = true;
+        try
+        {
+            if (id is int one) await NotificationService.MarkReadAsync(userId, one);
+            else await NotificationService.MarkAllReadAsync(userId);
+            await LoadAsync(items?.PageNumber ?? 1);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Marking notifications as read failed");
+            failed = true;
+        }
+        finally { busy = false; }
     }
 }

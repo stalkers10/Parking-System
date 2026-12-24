@@ -1,5 +1,14 @@
 <div class="pk-stat">
-    <div class="pk-stat-title">@Title</div>
+    <div class="pk-stat-title">
+        @if (Href is null)
+        {
+            @Title
+        }
+        else
+        {
+            <a class="stretched-link" href="@Href">@Title</a>
+        }
+    </div>
     <div class="pk-stat-value">@Value</div>
     @if (!string.IsNullOrWhiteSpace(Hint))
     {
@@ -10,5 +19,6 @@
 @code {
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string? Href { get; set; }
     [Parameter] public string? Hint { get; set; }
 }
