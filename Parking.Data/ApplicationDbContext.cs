@@ -1,3 +1,4 @@
+
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Parking.Data.Entities;
@@ -40,7 +41,16 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             .HasForeignKey(p => p.ParkingLotId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Decimal precision
+        // Latitude and longitude precision
+        builder.Entity<ParkingLot>()
+            .Property(p => p.Latitude)
+            .HasPrecision(9, 6);
+
+        builder.Entity<ParkingLot>()
+            .Property(p => p.Longitude)
+            .HasPrecision(9, 6);
+
+        // Pricing decimal precision
         builder.Entity<PricingRule>()
             .Property(p => p.HourlyRate)
             .HasPrecision(10, 2);
