@@ -11,8 +11,8 @@ using Parking.Services.Rules;
 
 namespace Parking.Services.Implementations;
 
-public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> factory, IPaymentService payments,
-    IRefundService refunds, INotificationService notifications, RefundPolicy refundPolicy,
+public sealed partial class ReservationService(IDbContextFactory<ApplicationDbContext> factory, IPaymentService payments,
+    IRefundService refunds, INotificationService notifications, RefundPolicy refundPolicy, ParkingOptions options,
     TimeProvider clock, ILogger<ReservationService> logger) : IReservationService
 {
     // No 0/O, 1/I/L: an agent types this code at the gate.
@@ -75,12 +75,16 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
     public async Task<ReservationItem> RefreshAsync(string userId, string code, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        var paymentId = await context.Payments.Where(x => x.ReservationReference == code && x.UserId == userId)
-            .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(cancellationToken);
-        if (paymentId is Guid id)
+        // The reservation itself, and the extension that waits for its payment.
+        var open = await context.Payments.AsNoTracking()
+            .Where(x => x.UserId == userId && (x.ReservationReference == code || context.ReservationExtensions.Any(e =>
+                e.Code == x.ReservationReference && e.Reservation.Code == code && e.Status == ExtensionStatus.Pending)))
+            .Select(x => new { x.Id, x.ReservationReference }).ToListAsync(cancellationToken);
+        foreach (var payment in open)
         {
-            var payment = await payments.RefreshAsync(userId, id, cancellationToken);
-            if (payment.Status == PaymentStatus.Succeeded) await SettlePaidAsync(code, cancellationToken);
+            if ((await payments.RefreshAsync(userId, payment.Id, cancellationToken)).Status != PaymentStatus.Succeeded) continue;
+            if (payment.ReservationReference == code) await SettlePaidAsync(code, cancellationToken);
+            else await SettleExtensionAsync(payment.ReservationReference, cancellationToken);
         }
         return await GetRequiredAsync(userId, code, cancellationToken);
     }
@@ -98,7 +102,7 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
         var reservation = await context.Reservations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Code == code && x.UserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Reservation not found.");
-        return CalculateRefund(reservation, Now);
+        return await CalculateRefundAsync(context, reservation, Now, cancellationToken);
     }
 
     public async Task<ReservationItem> CancelAsync(string userId, string code, int expectedRefundXaf,
@@ -117,7 +121,7 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
             var now = Now;
             if (reservation.Status is not (ReservationStatus.Confirmed or ReservationStatus.PendingPayment))
                 throw new BusinessRuleException("This reservation can no longer be cancelled.");
-            var refund = CalculateRefund(reservation, now);
+            var refund = await CalculateRefundAsync(context, reservation, now, cancellationToken);
             if (refund != expectedRefundXaf)
                 throw new BusinessRuleException($"Your refund is now {refund:N0} XAF. Check it and cancel again if you agree.");
 
@@ -177,7 +181,12 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
             x.ParkingSpace.ParkingLevel.ParkingLot.Name, x.ParkingSpace.ParkingLevel.ParkingLot.Address,
             x.ParkingSpace.ParkingLevel.Name, x.ParkingSpace.SpaceNumber, x.Vehicle.Plate, x.StartUtc, x.EndUtc,
             x.PriceXaf, x.HoldUntilUtc, context.Payments.Where(p => p.ReservationReference == x.Code)
-                .Select(p => (PaymentStatus?)p.Status).FirstOrDefault()));
+                .Select(p => (PaymentStatus?)p.Status).FirstOrDefault(),
+            context.ReservationExtensions.Where(e => e.ReservationId == x.Id && e.Status == ExtensionStatus.Pending)
+                .OrderByDescending(e => e.Id)
+                .Select(e => new ExtensionItem(e.Code, e.NewEndUtc, e.PriceXaf, e.HoldUntilUtc,
+                    context.Payments.Where(p => p.ReservationReference == e.Code)
+                        .Select(p => (PaymentStatus?)p.Status).FirstOrDefault())).FirstOrDefault()));
 
     public async Task SettleAllAsync(CancellationToken cancellationToken = default)
     {
@@ -192,8 +201,9 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
         // Cancelled by the driver, but the refund request was interrupted.
         var unrefunded = await context.Reservations.AsNoTracking()
             .Where(x => x.Status == ReservationStatus.Cancelled && x.CancelledAtUtc != null && x.HoldUntilUtc == null
-                && context.Payments.Any(p => p.ReservationReference == x.Code && p.Status == PaymentStatus.Succeeded
-                    && !context.Refunds.Any(r => r.PaymentId == p.Id)))
+                && context.Payments.Any(p => p.Status == PaymentStatus.Succeeded && !context.Refunds.Any(r => r.PaymentId == p.Id)
+                    && (p.ReservationReference == x.Code || context.ReservationExtensions.Any(e => e.ReservationId == x.Id
+                        && e.Status == ExtensionStatus.Applied && e.Code == p.ReservationReference))))
             .ToListAsync(cancellationToken);
         foreach (var reservation in unrefunded)
             await TryAsync(() => RefundCancelledAsync(context, reservation, cancellationToken),
@@ -204,6 +214,40 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
             .Where(x => x.Status == ReservationStatus.PendingPayment && x.HoldUntilUtc <= now
                 && !context.Payments.Any(p => p.ReservationReference == x.Code && p.Status == PaymentStatus.Succeeded))
             .ExecuteUpdateAsync(x => x.SetProperty(r => r.Status, ReservationStatus.Expired), cancellationToken);
+
+        await SettleExtensionsAsync(context, cancellationToken);
+        await ExpireNoShowsAsync(context, cancellationToken);
+    }
+
+    // BR-06: a paid space is not kept forever for a driver who does not come. There is no refund.
+    private async Task ExpireNoShowsAsync(ApplicationDbContext context, CancellationToken cancellationToken)
+    {
+        var limit = Now.AddMinutes(-options.ToleranceMinutes);
+        var missed = await context.Reservations.AsNoTracking()
+            .Where(x => x.Status == ReservationStatus.Confirmed && x.StartUtc < limit)
+            .Select(x => x.Code).ToListAsync(cancellationToken);
+        foreach (var code in missed)
+            await TryAsync(() => ExpireNoShowAsync(code, cancellationToken), "No-show could not be expired for", code);
+    }
+
+    private async Task ExpireNoShowAsync(string code, CancellationToken cancellationToken)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var reservation = await context.Reservations.SingleAsync(x => x.Code == code, cancellationToken);
+        if (reservation.Status != ReservationStatus.Confirmed) return;
+        reservation.Status = ReservationStatus.Expired;
+        AddNotification(context, reservation, $"Reservation {code} has expired because you did not arrive within "
+            + $"{options.ToleranceMinutes} minutes of its start. The space was released.");
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The driver arrived or cancelled at this very moment. That wins.
+            return;
+        }
+        await notifications.CancelReservationReminderAsync(reservation.UserId, code, cancellationToken);
     }
 
     /// <summary>
@@ -320,21 +364,33 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
         await context.SaveChangesAsync(cancellationToken);
     }
 
+    // A cancelled stay gives back every payment that made it: the booking and its extensions.
     private async Task RefundCancelledAsync(ApplicationDbContext context, Reservation reservation, CancellationToken cancellationToken)
     {
-        var paymentId = await context.Payments.Where(x => x.ReservationReference == reservation.Code)
-            .Select(x => x.Id).SingleAsync(cancellationToken);
-        // The driver agreed to the amount at the moment of cancelling, but the refund service calculates with its own,
-        // later time. So it gets a start that leads to the agreed amount, however late this runs.
-        var agreed = refundPolicy.Calculate(reservation.PriceXaf, reservation.StartUtc, reservation.CancelledAtUtc!.Value);
-        var start = agreed == reservation.PriceXaf ? FullRefundStart
-            : agreed == 0 ? reservation.CancelledAtUtc.Value
-            : Now.AddMinutes(refundPolicy.FullRefundMinutes / 2.0);
-        await refunds.RequestAsync(reservation.UserId, paymentId, start, cancellationToken);
+        foreach (var payment in await PaymentsOf(context, reservation).ToListAsync(cancellationToken))
+        {
+            // The driver agreed to the amount at the moment of cancelling, but the refund service calculates with its own,
+            // later time. So it gets a start that leads to the agreed amount, however late this runs.
+            var agreed = refundPolicy.Calculate(payment.AmountXaf, reservation.StartUtc, reservation.CancelledAtUtc!.Value);
+            var start = agreed == payment.AmountXaf ? FullRefundStart
+                : agreed == 0 ? reservation.CancelledAtUtc.Value
+                : Now.AddMinutes(refundPolicy.FullRefundMinutes / 2.0);
+            await refunds.RequestAsync(reservation.UserId, payment.Id, start, cancellationToken);
+        }
     }
 
-    private int CalculateRefund(Reservation reservation, DateTime now) => reservation.Status == ReservationStatus.Confirmed
-        ? refundPolicy.Calculate(reservation.PriceXaf, reservation.StartUtc, now) : 0;
+    private async Task<int> CalculateRefundAsync(ApplicationDbContext context, Reservation reservation, DateTime now,
+        CancellationToken cancellationToken)
+    {
+        if (reservation.Status != ReservationStatus.Confirmed) return 0;
+        var paid = await PaymentsOf(context, reservation).Select(x => x.AmountXaf).ToListAsync(cancellationToken);
+        return paid.Sum(x => refundPolicy.Calculate(x, reservation.StartUtc, now));
+    }
+
+    private static IQueryable<Payment> PaymentsOf(ApplicationDbContext context, Reservation reservation) =>
+        context.Payments.AsNoTracking().Where(x => x.Status == PaymentStatus.Succeeded
+            && (x.ReservationReference == reservation.Code || context.ReservationExtensions.Any(e =>
+                e.ReservationId == reservation.Id && e.Status == ExtensionStatus.Applied && e.Code == x.ReservationReference)));
 
     // For steps that the background worker repeats, or that may be missed without harm.
     private async Task TryAsync(Func<Task> action, string failure, string code)

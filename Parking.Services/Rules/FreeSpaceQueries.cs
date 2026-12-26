@@ -17,12 +17,17 @@ internal static class FreeSpaceQueries
         var types = ReservationRules.CompatibleSpaceTypes(vehicleType);
         var taken = context.Reservations.Where(ReservationRules.IsActive(nowUtc))
             .Where(ReservationRules.OverlapsSlot(startUtc, endUtc));
+        // BR-10: time that a driver is paying for right now to stay longer.
+        var extending = context.ReservationExtensions.Where(x => x.Status == ExtensionStatus.Pending && x.HoldUntilUtc > nowUtc
+            && (x.Reservation.Status == ReservationStatus.Confirmed || x.Reservation.Status == ReservationStatus.InProgress)
+            && x.OldEndUtc < endUtc && x.NewEndUtc > startUtc);
         // Reserved and Occupied describe the space right now, not during the slot, so only reservations decide.
         return context.ParkingSpaces.AsNoTracking().Where(x =>
             x.ParkingLevel.IsActive
             && x.IsActive && x.Status != ParkingSpaceStatus.OutOfService
             && types.Contains(x.Type)
-            && !taken.Any(reservation => reservation.ParkingSpaceId == x.Id));
+            && !taken.Any(reservation => reservation.ParkingSpaceId == x.Id)
+            && !extending.Any(extension => extension.Reservation.ParkingSpaceId == x.Id));
     }
 
     public static IOrderedQueryable<ParkingSpace> BestFirst(this IQueryable<ParkingSpace> spaces, VehicleType vehicleType)

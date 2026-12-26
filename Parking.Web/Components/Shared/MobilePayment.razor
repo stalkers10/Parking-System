@@ -1,0 +1,59 @@
+@using System.ComponentModel.DataAnnotations
+@using Parking.Data.Entities
+@inject IJSRuntime JS
+
+@* One mobile money payment: the form, or what to do while CamPay handles it. *@
+@if (Status == PaymentStatus.Pending)
+{
+    <strong>Approve the payment on your phone.</strong>
+    <p class="mb-0">This page updates by itself once the payment is confirmed.</p>
+}
+else if (Status == PaymentStatus.ReviewRequired)
+{
+    <strong>We are checking your payment with CamPay.</strong>
+    <p class="mb-0">Do not pay again. You will be notified of the result.</p>
+}
+else
+{
+    <h2>Pay with mobile money</h2>
+    @if (Status == PaymentStatus.Failed)
+    {
+        <p class="validation-message">The last payment did not go through. You were not charged and can try again.</p>
+    }
+    <EditForm Model="form" OnValidSubmit="() => Pay.InvokeAsync(form.ToCamPayNumber())" OnInvalidSubmit="FocusInvalidAsync" FormName="pay">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="pay-phone">Mobile money number</label>
+                <InputText id="pay-phone" type="tel" class="form-control" autocomplete="tel" aria-describedby="pay-phone-hint pay-phone-error" @bind-Value="form.Phone" />
+                <div id="pay-phone-hint" class="form-text">For example 6 70 00 00 00.</div>
+                <ValidationMessage id="pay-phone-error" For="() => form.Phone" />
+            </div>
+            <div class="col-12">
+                <button class="btn btn-primary" type="submit" disabled="@Busy">@(Busy ? "Paying..." : $"Pay {PriceXaf:N0} XAF")</button>
+            </div>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public PaymentStatus? Status { get; set; }
+    [Parameter] public int PriceXaf { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    // Receives the number in the format of CamPay.
+    [Parameter] public EventCallback<string> Pay { get; set; }
+
+    private readonly PhoneModel form = new();
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    private sealed class PhoneModel
+    {
+        [Required(ErrorMessage = "Enter your mobile money number.")]
+        [RegularExpression(@"\s*(\+?237)?([\s-]*6)([\s-]*[0-9]){8}\s*", ErrorMessage = "Enter a Cameroon mobile number of 9 digits that starts with 6.")]
+        public string Phone { get; set; } = "";
+
+        // CamPay expects 2376XXXXXXXX.
+        public string ToCamPayNumber() => "237" + string.Concat(Phone.Where(char.IsAsciiDigit))[^9..];
+    }
+}

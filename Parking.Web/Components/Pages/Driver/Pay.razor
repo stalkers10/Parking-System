@@ -1,7 +1,6 @@
 @page "/driver/book/{Code}"
 @page "/driver/reservations/{Code}"
 @attribute [Authorize(Roles = AppRoles.Driver)]
-@using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
 @using Parking.Data.Entities
 @using Parking.Services.Exceptions
@@ -14,7 +13,6 @@
 @inject IReservationService Reservations
 @inject AlertService Alerts
 @inject TimeProvider Clock
-@inject IJSRuntime JS
 @inject ILogger<Pay> Logger
 
 <PageTitle>@Title</PageTitle>
@@ -70,37 +68,9 @@ else
                 <a class="btn btn-primary" href="driver/search">Search again</a>
             }
         }
-        else if (item.PaymentStatus == PaymentStatus.Pending)
-        {
-            <strong>Approve the payment on your phone.</strong>
-            <p class="mb-0">This page updates by itself once the payment is confirmed.</p>
-        }
-        else if (item.PaymentStatus == PaymentStatus.ReviewRequired)
-        {
-            <strong>We are checking your payment with CamPay.</strong>
-            <p class="mb-0">Do not pay again. You will be notified of the result.</p>
-        }
         else
         {
-            <h2>Pay with mobile money</h2>
-            @if (item.PaymentStatus == PaymentStatus.Failed)
-            {
-                <p class="validation-message">The last payment did not go through. You were not charged and can try again.</p>
-            }
-            <EditForm Model="form" OnValidSubmit="PayAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="pay">
-                <DataAnnotationsValidator />
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="pay-phone">Mobile money number</label>
-                        <InputText id="pay-phone" type="tel" class="form-control" autocomplete="tel" aria-describedby="pay-phone-hint pay-phone-error" @bind-Value="form.Phone" />
-                        <div id="pay-phone-hint" class="form-text">For example 6 70 00 00 00.</div>
-                        <ValidationMessage id="pay-phone-error" For="() => form.Phone" />
-                    </div>
-                    <div class="col-12">
-                        <button class="btn btn-primary" type="submit" disabled="@busy">@(busy ? "Paying..." : $"Pay {item.PriceXaf:N0} XAF")</button>
-                    </div>
-                </div>
-            </EditForm>
+            <MobilePayment Status="item.PaymentStatus" PriceXaf="item.PriceXaf" Busy="busy" Pay="PayAsync" />
         }
     </section>
 
@@ -124,6 +94,38 @@ else
             <button type="button" class="btn btn-outline-danger mt-3" disabled="@busy" @onclick="AskCancelAsync">Cancel reservation</button>
         }
     </section>
+
+    @if (CanExtend || (ExtensionWaiting && item.Status is ReservationStatus.Confirmed or ReservationStatus.InProgress))
+    {
+        <section class="pk-card pk-section" aria-live="polite">
+            <h2>Extend your stay</h2>
+            @if (item.Extension is { } extension && (ExtensionHeld || ExtensionWaiting))
+            {
+                <p>New departure: <strong>@extension.NewEndUtc.ToCameroonTime()</strong>. Your current departure stays valid until you have paid.</p>
+                <MobilePayment Status="extension.PaymentStatus" PriceXaf="extension.PriceXaf" Busy="busy" Pay="PayExtensionAsync" />
+                @if (ExtensionHeld)
+                {
+                    <p role="timer" class="mt-3 mb-0">The added time is kept for <strong>@ExtensionRemaining.ToString("m\\:ss")</strong>.</p>
+                }
+            }
+            else
+            {
+                <EditForm Model="extend" OnValidSubmit="ExtendAsync" FormName="extend">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="extend-departure">New departure</label>
+                            <InputDate id="extend-departure" class="form-control" Type="InputDateType.DateTimeLocal" ParsingErrorMessage="Enter the new departure date and time." aria-describedby="extend-hint extend-error" @bind-Value="extend.Departure" />
+                            <div id="extend-hint" class="form-text">You see the price before you pay. Within an hour you already paid, it is free.</div>
+                            <ValidationMessage id="extend-error" For="() => extend.Departure" />
+                        </div>
+                        <div class="col-12">
+                            <button class="btn btn-primary" type="submit" disabled="@busy">Extend</button>
+                        </div>
+                    </div>
+                </EditForm>
+            }
+        </section>
+    }
 }
 
 <ConfirmDialog Visible="@(cancelRefund is not null)" Title="Cancel reservation" Message="@CancelMessage"
@@ -134,7 +136,6 @@ else
 
     [Parameter] public string Code { get; set; } = "";
 
-    private readonly PhoneModel form = new();
     private readonly CancellationTokenSource closed = new();
     private string? userId;
     private string? error;
@@ -143,9 +144,18 @@ else
     private ReservationItem? item;
     // The refund shown in the open dialog. Null while the dialog is closed.
     private int? cancelRefund;
+    private readonly ExtendModel extend = new();
 
     private TimeSpan Remaining => (item?.HoldUntilUtc ?? DateTime.MinValue) - Clock.GetUtcNow().UtcDateTime;
     private bool Held => item?.Status == ReservationStatus.PendingPayment && Remaining > TimeSpan.Zero;
+    // Paying is possible while Held. After that, the page can still be Waiting for a payment that was already started.
+    private bool Waiting => item?.HoldUntilUtc is not null && IsOpen(item.PaymentStatus);
+    private bool CanExtend => item?.Status is ReservationStatus.Confirmed or ReservationStatus.InProgress
+        && item.EndUtc > Clock.GetUtcNow().UtcDateTime;
+    private TimeSpan ExtensionRemaining => (item?.Extension?.HoldUntilUtc ?? DateTime.MinValue) - Clock.GetUtcNow().UtcDateTime;
+    private bool ExtensionHeld => ExtensionRemaining > TimeSpan.Zero;
+    private bool ExtensionWaiting => IsOpen(item?.Extension?.PaymentStatus);
+    private static bool IsOpen(PaymentStatus? status) => status is PaymentStatus.Pending or PaymentStatus.ReviewRequired;
     private string CancelMessage => item?.Status != ReservationStatus.Confirmed
         ? "The space will be released. If you already approved a payment, you get all of it back."
         : cancelRefund > 0
@@ -165,6 +175,7 @@ else
         try
         {
             item = await Reservations.GetAsync(userId, Code);
+            if (item is not null) extend.Departure = item.EndUtc.ToCameroonDateTime().AddHours(1);
         }
         catch (Exception ex)
         {
@@ -179,23 +190,21 @@ else
         if (firstRender) _ = WatchAsync();
     }
 
-    // Moves the countdown every second and asks for the payment result every few seconds, until there is nothing to wait for.
+    // Moves the countdown every second and asks for the payment result every few seconds, while there is something to wait for.
     private async Task WatchAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
+            var showed = false;
             for (var second = 1; await timer.WaitForNextTickAsync(closed.Token); second++)
             {
-                var waiting = item?.PaymentStatus is PaymentStatus.Pending or PaymentStatus.ReviewRequired
-                    && item.HoldUntilUtc is not null;
-                if (loaded && !busy && !Held && !waiting)
-                {
-                    await InvokeAsync(StateHasChanged);
-                    return;
-                }
+                var waiting = Waiting || ExtensionWaiting;
                 if (waiting && !busy && second % SecondsBetweenChecks == 0) await InvokeAsync(CheckPaymentAsync);
-                await InvokeAsync(StateHasChanged);
+                // Once more after the end, to remove the countdown.
+                var show = waiting || Held || ExtensionHeld;
+                if (show || showed) await InvokeAsync(StateHasChanged);
+                showed = show;
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
@@ -214,14 +223,23 @@ else
         }
     }
 
-    private async Task PayAsync()
+    private Task PayAsync(string phone) => StartPaymentAsync(() => Reservations.PayAsync(userId!, Code, phone));
+
+    private Task PayExtensionAsync(string phone) => StartPaymentAsync(async () =>
+    {
+        var result = await Reservations.PayExtensionAsync(userId!, Code, phone);
+        if (result.Extension is null) Alerts.Show(AlertKind.Success, "Your stay is extended.");
+        return result;
+    });
+
+    private async Task StartPaymentAsync(Func<Task<ReservationItem>> pay)
     {
         if (userId is null || busy) return;
         busy = true;
         error = null;
         try
         {
-            item = await Reservations.PayAsync(userId, Code, form.ToCamPayNumber());
+            item = await pay();
         }
         catch (BusinessRuleException ex)
         {
@@ -240,6 +258,13 @@ else
             busy = false;
         }
     }
+
+    private Task ExtendAsync() => ChangeAsync(async () =>
+    {
+        item = await Reservations.ExtendAsync(userId!, Code, extend.Departure.FromCameroonToUtc());
+        if (item.Extension is null) Alerts.Show(AlertKind.Success, "Your stay is extended. There is nothing to pay.");
+        else Alerts.Show(AlertKind.Info, "Pay for the added time below to extend your stay.");
+    });
 
     private Task AskCancelAsync() => ChangeAsync(async () => cancelRefund = await Reservations.GetCancellationRefundAsync(userId!, Code));
 
@@ -295,21 +320,14 @@ else
         }
     }
 
-    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
-
     public void Dispose()
     {
         closed.Cancel();
         closed.Dispose();
     }
 
-    private sealed class PhoneModel
+    private sealed class ExtendModel
     {
-        [Required(ErrorMessage = "Enter your mobile money number.")]
-        [RegularExpression(@"\s*(\+?237)?([\s-]*6)([\s-]*[0-9]){8}\s*", ErrorMessage = "Enter a Cameroon mobile number of 9 digits that starts with 6.")]
-        public string Phone { get; set; } = "";
-
-        // CamPay expects 2376XXXXXXXX.
-        public string ToCamPayNumber() => "237" + string.Concat(Phone.Where(char.IsAsciiDigit))[^9..];
+        public DateTime Departure { get; set; }
     }
 }
