@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Parking.Data.Entities;
+using Parking.Services.Exceptions;
 using Parking.Services.Extensions;
 
 namespace Parking.Services.Rules;
@@ -57,5 +58,38 @@ public static class ReservationRules
         var closingDay = closes > opens ? openingDay : openingDay.AddDays(1);
 
         return end <= closingDay + closes.ToTimeSpan();
+    }
+
+    /// <summary>
+    /// BR-02 for database queries: car parks that stay open for the whole slot.
+    /// Same result as <see cref="IsWithinOpeningHours"/>, written so EF Core can translate it to SQL.
+    /// </summary>
+    public static Expression<Func<ParkingLot, bool>> IsOpenDuring(DateTime startUtc, DateTime endUtc)
+    {
+        var start = startUtc.ToCameroonDateTime();
+        var end = endUtc.ToCameroonDateTime();
+        var from = TimeOnly.FromDateTime(start);
+        var until = TimeOnly.FromDateTime(end);
+        var sameDay = start.Date == end.Date;
+        var endsNextDay = end.Date == start.Date.AddDays(1);
+
+        return x => x.IsOpen24Hours
+            // Closes on the day it opens.
+            || (x.ClosingTime > x.OpeningTime && sameDay && from >= x.OpeningTime && until <= x.ClosingTime)
+            // Overnight, arriving after opening: open until the next day's closing time.
+            || (x.ClosingTime <= x.OpeningTime && from >= x.OpeningTime
+                && (sameDay || (endsNextDay && until <= x.ClosingTime)))
+            // Overnight, arriving before opening: still open from the day before.
+            || (x.ClosingTime <= x.OpeningTime && from < x.OpeningTime && sameDay && until <= x.ClosingTime);
+    }
+
+    /// <summary>BR-02 and BR-05: the slot must end after it starts and cannot start in the past.</summary>
+    /// <exception cref="BusinessRuleException">The slot breaks one of these rules.</exception>
+    public static void EnsureValidSlot(DateTime startUtc, DateTime endUtc, DateTime nowUtc)
+    {
+        if (endUtc <= startUtc) throw new BusinessRuleException("The departure must be after the arrival.");
+        // Drivers choose whole minutes, so the current minute is not in the past yet.
+        if (startUtc < nowUtc.AddTicks(-(nowUtc.Ticks % TimeSpan.TicksPerMinute)))
+            throw new BusinessRuleException("The arrival cannot be in the past.");
     }
 }

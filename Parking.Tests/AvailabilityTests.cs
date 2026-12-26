@@ -20,7 +20,7 @@ public sealed class AvailabilityTests
     public async Task FindFreeSpaces_VehicleType_ReturnsCompatibleSpacesBestFirst(VehicleType vehicle, string expected)
     {
         await using var database = await CreateDatabaseAsync();
-        var service = new AvailabilityService(database);
+        var service = new AvailabilityService(database, TimeProvider.System);
 
         var spaces = await service.FindFreeSpacesAsync(1, Ten, Noon, vehicle);
 
@@ -39,7 +39,7 @@ public sealed class AvailabilityTests
         await using var database = await CreateDatabaseAsync();
         await ReserveAsync(database, "A1", ReservationStatus.Confirmed);
 
-        Assert.Equal(expected, await new AvailabilityService(database).CountFreeSpacesAsync(
+        Assert.Equal(expected, await new AvailabilityService(database, TimeProvider.System).CountFreeSpacesAsync(
             1, Ten.AddHours(startOffset), Ten.AddHours(endOffset), VehicleType.Car));
     }
 
@@ -54,7 +54,7 @@ public sealed class AvailabilityTests
         await using var database = await CreateDatabaseAsync();
         await ReserveAsync(database, "A1", status);
 
-        Assert.Equal(expected, await new AvailabilityService(database).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
+        Assert.Equal(expected, await new AvailabilityService(database, TimeProvider.System).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class AvailabilityTests
             await context.SaveChangesAsync();
         }
 
-        Assert.Equal(0, await new AvailabilityService(database).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
+        Assert.Equal(0, await new AvailabilityService(database, TimeProvider.System).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class AvailabilityTests
             await context.SaveChangesAsync();
         }
 
-        Assert.Equal(2, await new AvailabilityService(database).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
+        Assert.Equal(2, await new AvailabilityService(database, TimeProvider.System).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
     }
 
     [Theory]
@@ -97,7 +97,7 @@ public sealed class AvailabilityTests
             await context.SaveChangesAsync();
         }
 
-        Assert.Equal(0, await new AvailabilityService(database).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
+        Assert.Equal(0, await new AvailabilityService(database, TimeProvider.System).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
     }
 
     // BR-02
@@ -105,7 +105,7 @@ public sealed class AvailabilityTests
     public async Task FindFreeSpaces_ClosedOrUnknownCarPark_ReturnsNothing()
     {
         await using var database = await CreateDatabaseAsync();
-        var service = new AvailabilityService(database);
+        var service = new AvailabilityService(database, TimeProvider.System);
 
         Assert.Empty(await service.FindFreeSpacesAsync(1, Ten, Ten.AddHours(12), VehicleType.Car));
         Assert.Equal(0, await service.CountFreeSpacesAsync(1, Ten, Ten.AddHours(12), VehicleType.Car));
