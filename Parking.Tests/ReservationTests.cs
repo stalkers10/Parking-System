@@ -166,6 +166,51 @@ public sealed class ReservationTests
         await Assert.ThrowsAsync<KeyNotFoundException>(() => app.Reservations.RefreshAsync("ben", item.Code));
     }
 
+    [Fact]
+    public async Task ListAwaitingPayment_RunningHold_IsListedForItsDriverOnly()
+    {
+        await using var app = await App.CreateAsync();
+        var item = await app.Reservations.CreateAsync("ann", Request);
+
+        Assert.Equal(item.Code, Assert.Single(await app.Reservations.ListAwaitingPaymentAsync("ann")).Code);
+        Assert.Empty(await app.Reservations.ListAwaitingPaymentAsync("ben"));
+        app.Clock.Now = Now.AddMinutes(10);
+        Assert.Empty(await app.Reservations.ListAwaitingPaymentAsync("ann"));
+    }
+
+    // FR-26
+    [Fact]
+    public async Task List_FilterSearchSortAndPage_ReturnOnlyTheDriversOwn()
+    {
+        await using var app = await App.CreateAsync();
+        await using (var context = app.Database.CreateContext())
+        {
+            context.Vehicles.Add(new Vehicle { Id = 9, UserId = "ann", Plate = "CE999", Type = VehicleType.Car });
+            context.Reservations.AddRange(
+                Row("AAA", "ann", 1, 1, 500, ReservationStatus.Completed), Row("BBB", "ann", 9, 3, 1500, ReservationStatus.Confirmed),
+                Row("CCC", "ann", 1, 2, 2000, ReservationStatus.Completed), Row("DDD", "ben", 2, 4, 9000, ReservationStatus.Completed));
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal("BBB,CCC,AAA", await ListAsync(new()));
+        Assert.Equal("AAA,CCC,BBB", await ListAsync(new() { Sort = ReservationSort.EarliestArrival }));
+        Assert.Equal("CCC,BBB,AAA", await ListAsync(new() { Sort = ReservationSort.HighestPrice }));
+        Assert.Equal("CCC,AAA", await ListAsync(new() { Status = ReservationStatus.Completed }));
+        Assert.Equal("CCC", await ListAsync(new() { Text = " CC " }));
+        Assert.Equal("BBB", await ListAsync(new() { Text = "CE9" }));
+        Assert.Equal("BBB,CCC,AAA", await ListAsync(new() { Text = "Alph" }));
+        Assert.Equal("AAA", await ListAsync(new() { PageNumber = 2, PageSize = 2 }));
+
+        async Task<string> ListAsync(ReservationListRequest request) =>
+            string.Join(",", (await app.Reservations.ListAsync("ann", request)).Items.Select(x => x.Code));
+
+        static Reservation Row(string code, string user, int vehicle, int day, int price, ReservationStatus status) => new()
+        {
+            Code = code, UserId = user, VehicleId = vehicle, ParkingSpaceId = 1, PriceXaf = price, Status = status,
+            StartUtc = Ten.AddDays(day), EndUtc = Ten.AddDays(day).AddHours(1), CreatedAtUtc = Now
+        };
+    }
+
     // The provider can confirm a payment after the hold has ended.
     [Theory]
     [InlineData(0, "A1")]  // still free

@@ -1,0 +1,23 @@
+@using Parking.Data.Entities
+
+<span class="pk-badge @Look.Css">@Look.Label</span>
+
+@code {
+    [Parameter, EditorRequired] public ReservationStatus Status { get; set; }
+
+    private (string Label, string Css) Look => (Label(Status), Status switch
+    {
+        ReservationStatus.PendingPayment or ReservationStatus.InProgress => "pk-badge--warning",
+        ReservationStatus.Confirmed => "pk-badge--info",
+        ReservationStatus.Completed => "pk-badge--success",
+        ReservationStatus.Cancelled => "pk-badge--danger",
+        _ => "pk-badge--neutral"
+    });
+
+    public static string Label(ReservationStatus status) => status switch
+    {
+        ReservationStatus.PendingPayment => "Waiting for payment",
+        ReservationStatus.InProgress => "In progress",
+        _ => status.ToString()
+    };
+}

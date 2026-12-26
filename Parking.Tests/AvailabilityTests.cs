@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Parking.Data.Entities;
+using Parking.Services.Exceptions;
 using Parking.Services.Implementations;
 using Parking.Tests.Infrastructure;
 
@@ -98,6 +99,45 @@ public sealed class AvailabilityTests
         }
 
         Assert.Equal(0, await new AvailabilityService(database, TimeProvider.System).CountFreeSpacesAsync(1, Ten, Noon, VehicleType.Car));
+    }
+
+    // FR-11
+    [Fact]
+    public async Task GetMap_CarPark_ShowsTheStateOfEverySpace()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await ReserveAsync(database, "A1", ReservationStatus.Confirmed);
+        var service = new AvailabilityService(database, TimeProvider.System);
+
+        var map = await service.GetMapAsync(1, Ten, Noon, VehicleType.Car);
+
+        Assert.Equal("A1:Taken,A2:Free,D1:NotCompatible,E1:NotCompatible,M1:NotCompatible",
+            string.Join(",", map.Spaces.Select(x => $"{x.SpaceNumber}:{x.State}")));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.GetMapAsync(1, Ten, Ten.AddHours(12), VehicleType.Car));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.GetMapAsync(99, Ten, Noon, VehicleType.Car));
+    }
+
+    // BR-07: the driver sees the price of the space they pick.
+    [Fact]
+    public async Task GetMap_Prices_FollowTheSpaceType()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var service = new AvailabilityService(database, TimeProvider.System);
+        Assert.Null((await service.GetMapAsync(1, Ten, Noon, VehicleType.Electric)).EstimatedPriceXaf);
+
+        await using var context = database.CreateContext();
+        context.PricingRules.AddRange(
+            new PricingRule { ParkingLotId = 1, HourlyRate = 500, EffectiveFrom = Ten.AddYears(-1) },
+            new PricingRule
+            {
+                ParkingLotId = 1, SpaceType = ParkingSpaceType.ElectricVehicle, HourlyRate = 900, EffectiveFrom = Ten.AddYears(-1)
+            });
+        await context.SaveChangesAsync();
+        var map = await service.GetMapAsync(1, Ten, Noon, VehicleType.Electric);
+
+        Assert.Equal(1800, map.EstimatedPriceXaf);
+        Assert.Equal(1800, map.Spaces.Single(x => x.SpaceNumber == "E1").PriceXaf);
+        Assert.Equal(1000, map.Spaces.Single(x => x.SpaceNumber == "A1").PriceXaf);
     }
 
     // BR-02

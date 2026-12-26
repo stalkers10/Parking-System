@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Parking.Data;
 using Parking.Data.Entities;
+using Parking.Services.Exceptions;
 using Parking.Services.Extensions;
 using Parking.Services.Interfaces;
 using Parking.Services.Models;
@@ -85,5 +86,34 @@ public sealed class AvailabilityService(IDbContextFactory<ApplicationDbContext> 
             .Select(x => new FreeSpaceItem(
                 x.Id, x.ParkingLevel.LevelNumber, x.ParkingLevel.Name, x.SpaceNumber, x.Type))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ParkingMap> GetMapAsync(int parkingLotId, DateTime startUtc, DateTime endUtc,
+        VehicleType vehicleType, CancellationToken cancellationToken = default)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        ReservationRules.EnsureValidSlot(startUtc, endUtc, now);
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        if (!await context.IsOpenAsync(parkingLotId, startUtc, endUtc, cancellationToken))
+            throw new BusinessRuleException("The car park is not open for the whole stay.");
+
+        var lot = await context.ParkingLots.AsNoTracking().SingleAsync(x => x.Id == parkingLotId, cancellationToken);
+        var types = ReservationRules.CompatibleSpaceTypes(vehicleType);
+        var free = context.FreeSpaces(startUtc, endUtc, vehicleType, now);
+        var spaces = await context.ParkingSpaces.AsNoTracking()
+            .Where(x => x.ParkingLevel.ParkingLotId == parkingLotId && x.ParkingLevel.IsActive && x.IsActive)
+            // Shorter numbers first, so that A2 comes before A10.
+            .OrderBy(x => x.ParkingLevel.LevelNumber).ThenBy(x => x.ParkingLevelId)
+            .ThenBy(x => x.SpaceNumber.Length).ThenBy(x => x.SpaceNumber)
+            .Select(x => new MapSpace(x.Id, x.ParkingLevel.LevelNumber, x.ParkingLevel.Name, x.SpaceNumber, x.Type,
+                !types.Contains(x.Type) ? MapSpaceState.NotCompatible
+                    : free.Any(f => f.Id == x.Id) ? MapSpaceState.Free : MapSpaceState.Taken, null))
+            .ToListAsync(cancellationToken);
+        var rules = await context.PricingRulesAsync([parkingLotId], startUtc, cancellationToken);
+        var bestType = types.FirstOrDefault(type => spaces.Any(x => x.Type == type && x.State == MapSpaceState.Free), types[0]);
+        return new ParkingMap(lot.Name, lot.Address, lot.City, PriceOf(bestType),
+            spaces.Select(x => x with { PriceXaf = PriceOf(x.Type) }).ToList());
+
+        long? PriceOf(ParkingSpaceType type) => rules.PriceFor(parkingLotId, type, startUtc, endUtc);
     }
 }

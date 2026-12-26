@@ -16,4 +16,8 @@ public interface IAvailabilityService
     // The first space is the best one for automatic assignment.
     Task<IReadOnlyList<FreeSpaceItem>> FindFreeSpacesAsync(int parkingLotId, DateTime startUtc, DateTime endUtc,
         VehicleType vehicleType, CancellationToken cancellationToken = default);
+    // Every usable space of one car park with its state during the slot, for the grid map (FR-11).
+    // Throws BusinessRuleException when the slot is not valid or the car park is unknown or closed.
+    Task<ParkingMap> GetMapAsync(int parkingLotId, DateTime startUtc, DateTime endUtc, VehicleType vehicleType,
+        CancellationToken cancellationToken = default);
 }

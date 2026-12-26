@@ -125,6 +125,7 @@
                             else if (item.FreeSpaces > 0)
                             {
                                 <div class="mt-1"><strong class="pk-num">@item.EstimatedPriceXaf?.ToString("N0") XAF</strong> <span class="muted">estimated</span></div>
+                                <a class="btn btn-sm btn-primary mt-2" href="@BookUrl(item.Id)" aria-label="@($"Reserve at {item.Name}")">Reserve</a>
                             }
                         </div>
                     </article>
@@ -208,6 +209,9 @@
     }
 
     private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    private string BookUrl(int parkingLotId) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"driver/book?lot={parkingLotId}&from={request!.StartUtc.ToCameroonDateTime():yyyy-MM-ddTHH:mm}&to={request.EndUtc.ToCameroonDateTime():yyyy-MM-ddTHH:mm}&type={request.VehicleType}");
 
     private static string Hours(ParkingSearchItem item) => item.IsOpen24Hours
         ? "Open 24 hours" : $"Open {item.OpeningTime:HH\\:mm} to {item.ClosingTime:HH\\:mm}";

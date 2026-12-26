@@ -1,8 +1,144 @@
 @page "/driver/reservations"
 @attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.Security.Claims
+@using Parking.Data.Entities
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject AuthenticationStateProvider Auth
+@inject IReservationService ReservationService
+@inject TimeProvider Clock
+@inject ILogger<Reservations> Logger
 
 <PageTitle>My reservations</PageTitle>
 
-<div class="pk-page-header"><h1>My reservations</h1></div>
+<div class="pk-page-header">
+    <div><h1>My reservations</h1><p class="pk-page-description">Open a reservation to see its code. Times are in Cameroon time.</p></div>
+    <a class="btn btn-primary" href="driver/search">Find a space</a>
+</div>
 
-<PagePlaceholder Title="My reservations" Owner="Member 3" Requirements="FR-12, FR-13" Branch="feature/my-reservations" Description="List with status filter, reservation code, extend and cancel." />
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+
+<section class="pk-card pk-section">
+    <div class="row g-3 mb-3">
+        <div class="col-12"><SearchBox Placeholder="Code, car park or licence plate" SearchRequested="text => LoadAsync(request with { Text = text, PageNumber = 1 })" /></div>
+        <div class="col-sm-6">
+            <label class="form-label" for="reservation-status">Status</label>
+            <select id="reservation-status" class="form-select" value="@request.Status" @onchange="FilterAsync">
+                <option value="">All</option>
+                @foreach (var status in StatusOrder)
+                {
+                    <option value="@status">@ReservationStatusBadge.Label(status)</option>
+                }
+            </select>
+        </div>
+        <div class="col-sm-6">
+            <label class="form-label" for="reservation-sort">Sort by</label>
+            <select id="reservation-sort" class="form-select" value="@request.Sort" @onchange="SortAsync">
+                <option value="@ReservationSort.LatestArrival">Latest arrival</option>
+                <option value="@ReservationSort.EarliestArrival">Earliest arrival</option>
+                <option value="@ReservationSort.HighestPrice">Highest price</option>
+            </select>
+        </div>
+    </div>
+
+    @if (items is null)
+    {
+        <p class="muted">@(error is null ? "Loading reservations..." : "No reservations loaded.")</p>
+    }
+    else if (items.TotalCount == 0)
+    {
+        @if (request.Status is null && string.IsNullOrEmpty(request.Text))
+        {
+            <div class="pk-empty"><strong>No reservations yet</strong><p>Your reservations and their codes will appear here.</p></div>
+        }
+        else
+        {
+            <div class="pk-empty"><strong>No reservation matches</strong><p>Try another status or search text.</p></div>
+        }
+    }
+    else
+    {
+        <p class="muted" role="status">@(items.TotalCount == 1 ? "1 reservation" : $"{items.TotalCount} reservations")</p>
+        <div class="pk-table-box">
+            <table class="table pk-table align-middle" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader">Code</th><th role="columnheader">Car park</th><th role="columnheader">Stay</th><th role="columnheader" class="pk-num">Price</th><th role="columnheader">Status</th><th role="columnheader">Actions</th></tr></thead>
+                <tbody role="rowgroup">
+                    @foreach (var item in items.Items)
+                    {
+                        <tr role="row" @key="item.Code">
+                            <td role="cell" data-label="Code"><strong>@item.Code</strong></td>
+                            <td role="cell" data-label="Car park"><div>@item.ParkingLot<small>Space @item.SpaceNumber, @item.Plate</small></div></td>
+                            <td role="cell" data-label="Stay"><div>@item.StartUtc.ToCameroonTime()<small>to @item.EndUtc.ToCameroonTime()</small></div></td>
+                            <td role="cell" data-label="Price" class="pk-num">@item.PriceXaf.ToString("N0") XAF</td>
+                            <td role="cell" data-label="Status"><ReservationStatusBadge Status="item.Status" /></td>
+                            <td role="cell" data-label="Actions">
+                                @if (item.Status == ReservationStatus.PendingPayment && item.HoldUntilUtc > Clock.GetUtcNow().UtcDateTime)
+                                {
+                                    <a class="btn btn-sm btn-primary" aria-label="@($"Pay for {item.Code}")" href="@($"driver/reservations/{item.Code}")">Pay</a>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-sm btn-outline-primary" aria-label="@($"View {item.Code}")" href="@($"driver/reservations/{item.Code}")">View</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="mt-3">
+            <Pager PageNumber="@items.PageNumber" TotalPages="@items.TotalPages" PageChanged="page => LoadAsync(request with { PageNumber = page })" />
+        </div>
+    }
+</section>
+
+@code {
+    // In the order a reservation goes through them.
+    private static readonly ReservationStatus[] StatusOrder =
+    [
+        ReservationStatus.PendingPayment, ReservationStatus.Confirmed, ReservationStatus.InProgress,
+        ReservationStatus.Completed, ReservationStatus.Cancelled, ReservationStatus.Expired
+    ];
+
+    private string? userId;
+    private string? error;
+    private ReservationListRequest request = new();
+    private PagedResult<ReservationItem>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await LoadAsync(request);
+    }
+
+    private Task FilterAsync(ChangeEventArgs args) => LoadAsync(request with
+    {
+        Status = Enum.TryParse<ReservationStatus>(args.Value?.ToString(), out var status) ? status : null, PageNumber = 1
+    });
+
+    private Task SortAsync(ChangeEventArgs args) =>
+        Enum.TryParse<ReservationSort>(args.Value?.ToString(), out var sort)
+            ? LoadAsync(request with { Sort = sort, PageNumber = 1 }) : Task.CompletedTask;
+
+    private async Task LoadAsync(ReservationListRequest next)
+    {
+        if (userId is null) return;
+        request = next;
+        error = null;
+        try
+        {
+            var loaded = await ReservationService.ListAsync(userId, next);
+            // A slower, older answer must not replace the newest one.
+            if (request == next) items = loaded;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading reservations failed");
+            error = "Your reservations could not be loaded. Reload the page to try again.";
+        }
+    }
+}
