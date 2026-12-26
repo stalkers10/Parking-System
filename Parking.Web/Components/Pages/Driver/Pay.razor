@@ -1,4 +1,5 @@
 @page "/driver/book/{Code}"
+@page "/driver/reservations/{Code}"
 @attribute [Authorize(Roles = AppRoles.Driver)]
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
@@ -16,7 +17,7 @@
 
 <PageTitle>@Title</PageTitle>
 
-<div class="pk-page-header"><h1>@Title</h1></div>
+<div class="pk-page-header"><h1>@Title</h1><a href="driver/reservations">My reservations</a></div>
 
 @if (error is not null)
 {
@@ -37,11 +38,11 @@
 else
 {
     <section class="pk-card pk-section" aria-live="polite">
-        @if (item.Status == ReservationStatus.Confirmed)
+        @if (item.Status is ReservationStatus.Confirmed or ReservationStatus.InProgress)
         {
-            <p class="mb-1">Show this code at the entrance:</p>
+            <p class="mb-1">@(item.Status == ReservationStatus.Confirmed ? "Show this code at the entrance:" : "Show this code at the exit:")</p>
             <p class="display-5 fw-bold pk-lookup">@item.Code</p>
-            <span class="pk-badge pk-badge--success">Confirmed and paid</span>
+            <ReservationStatusBadge Status="item.Status" />
         }
         else if (item.Status == ReservationStatus.Cancelled)
         {
@@ -50,9 +51,9 @@ else
         }
         else if (item.HoldUntilUtc is null)
         {
-            // Paid earlier and since then used, finished or expired.
+            // Paid earlier and since then finished or expired.
             <p class="mb-1">Reservation @item.Code</p>
-            <span class="pk-badge pk-badge--neutral">@(item.Status == ReservationStatus.InProgress ? "In progress" : item.Status.ToString())</span>
+            <ReservationStatusBadge Status="item.Status" />
         }
         else if (!Held)
         {

@@ -89,6 +89,27 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<PagedResult<ReservationItem>> ListAsync(string userId, ReservationListRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var query = context.Reservations.Where(x => x.UserId == userId);
+        if (request.Status is ReservationStatus status) query = query.Where(x => x.Status == status);
+        var text = request.Text?.Trim();
+        if (!string.IsNullOrEmpty(text))
+            query = query.Where(x => x.Code.Contains(text) || x.Vehicle.Plate.Contains(text)
+                || x.ParkingSpace.ParkingLevel.ParkingLot.Name.Contains(text));
+
+        var sorted = request.Sort switch
+        {
+            ReservationSort.EarliestArrival => query.OrderBy(x => x.StartUtc),
+            ReservationSort.HighestPrice => query.OrderByDescending(x => x.PriceXaf).ThenByDescending(x => x.StartUtc),
+            _ => query.OrderByDescending(x => x.StartUtc)
+        };
+        return await ToItems(context, sorted.ThenByDescending(x => x.Id))
+            .ToPagedResultAsync(request.PageNumber, request.PageSize, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ReservationItem>> ListAwaitingPaymentAsync(string userId,
         CancellationToken cancellationToken = default)
     {
