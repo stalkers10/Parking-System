@@ -118,9 +118,13 @@
                         </div>
                         <div class="text-sm-end">
                             <span class="pk-badge @(item.FreeSpaces > 0 ? "pk-badge--success" : "pk-badge--danger")">@FreeLabel(item.FreeSpaces)</span>
-                            @if (item.FreeSpaces > 0)
+                            @if (item.FreeSpaces > 0 && item.EstimatedPriceXaf is null)
                             {
-                                <div class="mt-1"><strong class="pk-num">@item.EstimatedPriceXaf.ToString("N0") XAF</strong> <span class="muted">estimated</span></div>
+                                <div class="mt-1 muted">Price not set yet</div>
+                            }
+                            else if (item.FreeSpaces > 0)
+                            {
+                                <div class="mt-1"><strong class="pk-num">@item.EstimatedPriceXaf?.ToString("N0") XAF</strong> <span class="muted">estimated</span></div>
                             }
                         </div>
                     </article>

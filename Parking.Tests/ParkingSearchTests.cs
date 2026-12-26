@@ -146,6 +146,34 @@ public sealed class ParkingSearchTests
         Assert.All(result.Items, x => Assert.Equal(expected, x.EstimatedPriceXaf));
     }
 
+    // An electric car gets a charging space while one is free, then a standard space, each at its own price.
+    [Fact]
+    public async Task Search_PriceEstimate_FollowsTheSpaceTypeThatWouldBeAssigned()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var context = database.CreateContext();
+        var alpha = context.ParkingLots.Single(x => x.Name == "Alpha");
+        context.PricingRules.Add(new PricingRule
+        {
+            ParkingLot = alpha, SpaceType = ParkingSpaceType.ElectricVehicle, HourlyRate = 900, EffectiveFrom = Now.AddYears(-1)
+        });
+        context.ParkingSpaces.Add(new ParkingSpace
+        {
+            ParkingLevel = context.ParkingLevels.Single(x => x.ParkingLot == alpha), SpaceNumber = "E1",
+            Type = ParkingSpaceType.ElectricVehicle
+        });
+        await context.SaveChangesAsync();
+        var request = Request with { VehicleType = VehicleType.Electric, Text = "Alpha" };
+
+        Assert.Equal(1800, (await Service(database).SearchAsync(request)).Items.Single().EstimatedPriceXaf);
+        await ReserveAsync(database, "E1");
+        Assert.Equal(1000, (await Service(database).SearchAsync(request)).Items.Single().EstimatedPriceXaf);
+
+        context.PricingRules.RemoveRange(context.PricingRules);
+        await context.SaveChangesAsync();
+        Assert.Null((await Service(database).SearchAsync(request)).Items.Single().EstimatedPriceXaf);
+    }
+
     [Fact]
     public void FromCameroonToUtc_LocalTime_IsOneHourEarlierInUtc()
     {
@@ -193,6 +221,7 @@ public sealed class ParkingSearchTests
                 Name = name, City = city, Address = $"{name} street", OpeningTime = new(8, 0), ClosingTime = new(22, 0)
             };
             var level = new ParkingLevel { ParkingLot = lot, Name = "Ground" };
+            context.PricingRules.Add(new PricingRule { ParkingLot = lot, HourlyRate = 500, EffectiveFrom = Now.AddYears(-1) });
             context.ParkingSpaces.AddRange(numbers.Select(
                 x => new ParkingSpace { ParkingLevel = level, SpaceNumber = x, Type = type }));
             return lot;

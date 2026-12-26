@@ -38,7 +38,17 @@ public sealed class VehicleService(IDbContextFactory<ApplicationDbContext> facto
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
         context.Vehicles.Remove(await FindOwnedAsync(context, userId, vehicleId, cancellationToken));
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Reservations are history, so the database keeps their vehicle.
+            if (await context.Reservations.AnyAsync(x => x.VehicleId == vehicleId, cancellationToken))
+                throw new InvalidOperationException("This vehicle has reservations, so it cannot be deleted.", ex);
+            throw;
+        }
     }
 
     private static async Task<Vehicle> FindOwnedAsync(
