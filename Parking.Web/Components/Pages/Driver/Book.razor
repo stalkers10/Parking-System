@@ -1,8 +1,233 @@
 @page "/driver/book"
 @attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.Security.Claims
+@using Parking.Data.Entities
+@using Parking.Services.Exceptions
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@using Parking.Web.Services
+@inject AuthenticationStateProvider Auth
+@inject IAvailabilityService Availability
+@inject IReservationService Reservations
+@inject IVehicleService VehicleService
+@inject AlertService Alerts
+@inject NavigationManager Navigation
+@inject ILogger<Book> Logger
 
 <PageTitle>Reserve a space</PageTitle>
 
-<div class="pk-page-header"><h1>Reserve a space</h1></div>
+<div class="pk-page-header">
+    <div><h1>Reserve a space</h1><p class="pk-page-description">Choose your vehicle and, if you like, the exact space.</p></div>
+</div>
 
-<PagePlaceholder Title="Reserve a space" Owner="Member 3" Requirements="FR-11, FR-13" Branch="feature/reservation-create" Description="Choose vehicle and slot, automatic or manual space (grid map), confirm and pay." />
+@foreach (var held in awaiting)
+{
+    <div class="alert alert-warning" @key="held.Code">
+        Your reservation at @held.ParkingLot for @held.Plate is waiting for payment.
+        <a class="alert-link" href="@($"driver/book/{held.Code}")">Continue to payment</a>
+    </div>
+}
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+
+@if (Lot is null || From is null || To is null)
+{
+    <div class="pk-empty"><strong>Start with a search</strong><p>Choose a car park and a time first. <a href="driver/search">Find a space</a></p></div>
+}
+else if (vehicles is null)
+{
+    if (error is null)
+    {
+        <p class="muted">Loading...</p>
+    }
+}
+else if (vehicles.Count == 0)
+{
+    <div class="pk-empty"><strong>You have no vehicle yet</strong><p>Add your vehicle, then come back to this page. <a href="driver/vehicles">Add a vehicle</a></p></div>
+}
+else
+{
+    <section class="pk-card pk-section">
+        <h2>@(map?.Name ?? "Your stay")</h2>
+        @if (map is not null)
+        {
+            <p class="muted">@map.Address, @map.City</p>
+        }
+        <p>@From.Value.FromCameroonToUtc().ToCameroonTime() to @To.Value.FromCameroonToUtc().ToCameroonTime()</p>
+        <div class="row">
+            <div class="col-md-6">
+                <label class="form-label" for="book-vehicle">Vehicle</label>
+                <select id="book-vehicle" class="form-select" value="@vehicleId" disabled="@busy" @onchange="ChangeVehicleAsync">
+                    @foreach (var vehicle in vehicles)
+                    {
+                        <option value="@vehicle.Id">@vehicle.Plate (@TypeLabel(vehicle.Type))</option>
+                    }
+                </select>
+            </div>
+        </div>
+    </section>
+
+    @if (map is not null)
+    {
+        <section class="pk-card pk-section">
+            <h2>Space</h2>
+            @if (FreeCount == 0)
+            {
+                <div class="pk-empty"><strong>No space is free for this vehicle</strong><p>Try other times or another car park. <a href="driver/search">Back to search</a></p></div>
+            }
+            else
+            {
+                <div class="form-check mb-3">
+                    <input id="space-auto" class="form-check-input" type="radio" name="space" checked="@(spaceId is null)" @onchange="() => spaceId = null" />
+                    <label class="form-check-label" for="space-auto">Choose the best free space for me</label>
+                </div>
+                <p class="muted">Or pick one of the @FreeCount free spaces. Greyed out spaces are taken or made for another vehicle type.</p>
+                @foreach (var level in map.Spaces.GroupBy(x => (x.LevelNumber, x.LevelName)))
+                {
+                    <fieldset class="mb-3" @key="level.Key">
+                        <legend class="h6">@level.Key.LevelName</legend>
+                        <div class="space-grid">
+                            @foreach (var space in level)
+                            {
+                                <div @key="space.Id">
+                                    <input id="@($"space-{space.Id}")" class="btn-check" type="radio" name="space" disabled="@(space.State != MapSpaceState.Free)"
+                                           checked="@(spaceId == space.Id)" aria-label="@SpaceLabel(space)" @onchange="() => spaceId = space.Id" />
+                                    <label class="btn @(space.State == MapSpaceState.Free ? "btn-outline-primary" : "btn-secondary")" for="@($"space-{space.Id}")" title="@SpaceLabel(space)">@space.SpaceNumber</label>
+                                </div>
+                            }
+                        </div>
+                    </fieldset>
+                }
+            }
+        </section>
+
+        @if (FreeCount > 0)
+        {
+            <section class="pk-card pk-section">
+                <h2>Summary</h2>
+                <p>
+                    @vehicles.First(x => x.Id == vehicleId).Plate,
+                    @(map.Spaces.FirstOrDefault(x => x.Id == spaceId) is { } chosen ? $"space {chosen.SpaceNumber} ({chosen.LevelName})" : "best free space")
+                </p>
+                <p><strong>@map.EstimatedPriceXaf.ToString("N0") XAF</strong></p>
+                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="ReserveAsync">Reserve and pay</button>
+                <p class="form-text mb-0">We keep the space for 10 minutes while you pay.</p>
+            </section>
+        }
+    }
+}
+
+@code {
+    // Times are in Cameroon time, as chosen on the search page.
+    [SupplyParameterFromQuery] private int? Lot { get; set; }
+    [SupplyParameterFromQuery] private DateTime? From { get; set; }
+    [SupplyParameterFromQuery] private DateTime? To { get; set; }
+    [SupplyParameterFromQuery] private string? Type { get; set; }
+
+    private string? userId;
+    private string? error;
+    private bool busy;
+    private int vehicleId;
+    private int? spaceId;
+    private ParkingMap? map;
+    private IReadOnlyList<VehicleItem>? vehicles;
+    private IReadOnlyList<ReservationItem> awaiting = [];
+
+    private int FreeCount => map?.Spaces.Count(x => x.State == MapSpaceState.Free) ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        await RunAsync(async () =>
+        {
+            awaiting = await Reservations.ListAwaitingPaymentAsync(userId);
+            if (Lot is null || From is null || To is null) return;
+            vehicles = await VehicleService.ListAsync(userId);
+            if (vehicles.Count == 0) return;
+            vehicleId = (vehicles.FirstOrDefault(x => x.Type.ToString() == Type) ?? vehicles[0]).Id;
+            await LoadMapAsync();
+        });
+    }
+
+    private async Task LoadMapAsync()
+    {
+        map = null;
+        map = await Availability.GetMapAsync(Lot!.Value, From!.Value.FromCameroonToUtc(), To!.Value.FromCameroonToUtc(),
+            vehicles!.First(x => x.Id == vehicleId).Type);
+        // The chosen space may have been taken, or may not fit the new vehicle.
+        if (!map.Spaces.Any(x => x.Id == spaceId && x.State == MapSpaceState.Free)) spaceId = null;
+    }
+
+    private Task ChangeVehicleAsync(ChangeEventArgs args)
+    {
+        if (!int.TryParse(args.Value?.ToString(), out var id) || vehicles!.All(x => x.Id != id)) return Task.CompletedTask;
+        vehicleId = id;
+        return RunAsync(LoadMapAsync);
+    }
+
+    private Task ReserveAsync() => RunAsync(async () =>
+    {
+        try
+        {
+            var item = await Reservations.CreateAsync(userId!, new CreateReservationRequest(
+                vehicleId, Lot!.Value, From!.Value.FromCameroonToUtc(), To!.Value.FromCameroonToUtc(), spaceId));
+            Navigation.NavigateTo($"driver/book/{item.Code}");
+        }
+        catch (BusinessRuleException ex)
+        {
+            // Somebody may have been faster: say so and show the map as it is now.
+            Alerts.Show(AlertKind.Danger, ex.Message);
+            awaiting = await Reservations.ListAwaitingPaymentAsync(userId!);
+            await LoadMapAsync();
+        }
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await action();
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Booking page action failed");
+            error = "The action could not be completed. Reload the page to try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string TypeLabel(VehicleType type) =>
+        type == VehicleType.DisabledAccess ? "Disabled access" : type.ToString();
+
+    private static string SpaceLabel(MapSpace space)
+    {
+        var type = space.Type switch
+        {
+            ParkingSpaceType.ElectricVehicle => "electric vehicle",
+            ParkingSpaceType.Accessible => "disabled access",
+            ParkingSpaceType.Motorcycle => "motorbike",
+            _ => "standard"
+        };
+        var state = space.State switch
+        {
+            MapSpaceState.Free => "free",
+            MapSpaceState.Taken => "taken",
+            _ => "not for this vehicle"
+        };
+        return $"Space {space.SpaceNumber}, {type}, {state}";
+    }
+}

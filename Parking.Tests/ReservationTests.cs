@@ -145,6 +145,18 @@ public sealed class ReservationTests
         await Assert.ThrowsAsync<KeyNotFoundException>(() => app.Reservations.RefreshAsync("ben", item.Code));
     }
 
+    [Fact]
+    public async Task ListAwaitingPayment_RunningHold_IsListedForItsDriverOnly()
+    {
+        await using var app = await App.CreateAsync();
+        var item = await app.Reservations.CreateAsync("ann", Request);
+
+        Assert.Equal(item.Code, Assert.Single(await app.Reservations.ListAwaitingPaymentAsync("ann")).Code);
+        Assert.Empty(await app.Reservations.ListAwaitingPaymentAsync("ben"));
+        app.Clock.Now = Now.AddMinutes(10);
+        Assert.Empty(await app.Reservations.ListAwaitingPaymentAsync("ann"));
+    }
+
     // The provider can confirm a payment after the hold has ended.
     [Theory]
     [InlineData(0, "A1")]  // still free

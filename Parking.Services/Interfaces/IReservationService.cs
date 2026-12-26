@@ -12,6 +12,8 @@ public interface IReservationService
     // Asks the payment provider for news, then confirms the reservation if it is paid.
     Task<ReservationItem> RefreshAsync(string userId, string code, CancellationToken cancellationToken = default);
     Task<ReservationItem?> GetAsync(string userId, string code, CancellationToken cancellationToken = default);
+    // Holds that are still running, so the driver can come back and pay.
+    Task<IReadOnlyList<ReservationItem>> ListAwaitingPaymentAsync(string userId, CancellationToken cancellationToken = default);
     // For the background worker: handles paid reservations and expires unpaid ones whose hold is over.
     Task SettleAllAsync(CancellationToken cancellationToken = default);
 }

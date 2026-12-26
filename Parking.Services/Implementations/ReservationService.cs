@@ -85,14 +85,27 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
     public async Task<ReservationItem?> GetAsync(string userId, string code, CancellationToken cancellationToken = default)
     {
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
-        return await context.Reservations.AsNoTracking().Where(x => x.Code == code && x.UserId == userId)
-            .Select(x => new ReservationItem(x.Code, x.Status, x.ParkingSpace.ParkingLevel.ParkingLot.Name,
-                x.ParkingSpace.ParkingLevel.ParkingLot.Address, x.ParkingSpace.ParkingLevel.Name,
-                x.ParkingSpace.SpaceNumber, x.Vehicle.Plate, x.StartUtc, x.EndUtc, x.PriceXaf, x.HoldUntilUtc,
-                context.Payments.Where(p => p.ReservationReference == x.Code)
-                    .Select(p => (PaymentStatus?)p.Status).FirstOrDefault()))
+        return await ToItems(context, context.Reservations.Where(x => x.Code == code && x.UserId == userId))
             .SingleOrDefaultAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<ReservationItem>> ListAwaitingPaymentAsync(string userId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var now = Now;
+        return await ToItems(context, context.Reservations
+                .Where(x => x.UserId == userId && x.Status == ReservationStatus.PendingPayment && x.HoldUntilUtc > now)
+                .OrderBy(x => x.HoldUntilUtc).ThenBy(x => x.Id))
+            .ToListAsync(cancellationToken);
+    }
+
+    private static IQueryable<ReservationItem> ToItems(ApplicationDbContext context, IQueryable<Reservation> reservations) =>
+        reservations.AsNoTracking().Select(x => new ReservationItem(x.Code, x.Status,
+            x.ParkingSpace.ParkingLevel.ParkingLot.Name, x.ParkingSpace.ParkingLevel.ParkingLot.Address,
+            x.ParkingSpace.ParkingLevel.Name, x.ParkingSpace.SpaceNumber, x.Vehicle.Plate, x.StartUtc, x.EndUtc,
+            x.PriceXaf, x.HoldUntilUtc, context.Payments.Where(p => p.ReservationReference == x.Code)
+                .Select(p => (PaymentStatus?)p.Status).FirstOrDefault()));
 
     public async Task SettleAllAsync(CancellationToken cancellationToken = default)
     {
