@@ -89,9 +89,9 @@
         }
         catch (DbUpdateException ex)
         {
-            // Payments reference the account and must be kept.
+            // Payments and reservations reference the account and must be kept.
             Logger.LogWarning(ex, "Account could not be deleted.");
-            message = "Error: This account cannot be deleted because it has payment records.";
+            message = "Error: This account cannot be deleted because it has payment or reservation records.";
             return;
         }
 

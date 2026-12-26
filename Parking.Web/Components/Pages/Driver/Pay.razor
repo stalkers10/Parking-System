@@ -1,0 +1,260 @@
+@page "/driver/book/{Code}"
+@page "/driver/reservations/{Code}"
+@attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Parking.Data.Entities
+@using Parking.Services.Exceptions
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@implements IDisposable
+@inject AuthenticationStateProvider Auth
+@inject IReservationService Reservations
+@inject TimeProvider Clock
+@inject IJSRuntime JS
+@inject ILogger<Pay> Logger
+
+<PageTitle>@Title</PageTitle>
+
+<div class="pk-page-header"><h1>@Title</h1><a href="driver/reservations">My reservations</a></div>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+
+@if (item is null)
+{
+    if (loaded && error is null)
+    {
+        <div class="pk-empty"><strong>Reservation not found</strong><p>Check the address or <a href="driver/search">search again</a>.</p></div>
+    }
+    else if (error is null)
+    {
+        <p class="muted">Loading reservation...</p>
+    }
+}
+else
+{
+    <section class="pk-card pk-section" aria-live="polite">
+        @if (item.Status is ReservationStatus.Confirmed or ReservationStatus.InProgress)
+        {
+            <p class="mb-1">@(item.Status == ReservationStatus.Confirmed ? "Show this code at the entrance:" : "Show this code at the exit:")</p>
+            <p class="display-5 fw-bold pk-lookup">@item.Code</p>
+            <ReservationStatusBadge Status="item.Status" />
+        }
+        else if (item.Status == ReservationStatus.Cancelled)
+        {
+            <strong>This reservation is cancelled.</strong>
+            <p class="mb-0">If you paid, you can follow your refund under <a href="driver/payments">Payments and receipts</a>.</p>
+        }
+        else if (item.HoldUntilUtc is null)
+        {
+            // Paid earlier and since then finished or expired.
+            <p class="mb-1">Reservation @item.Code</p>
+            <ReservationStatusBadge Status="item.Status" />
+        }
+        else if (!Held)
+        {
+            <strong>The space was released.</strong>
+            @if (item.PaymentStatus is PaymentStatus.Pending or PaymentStatus.ReviewRequired)
+            {
+                <p class="mb-0">Your payment is still being checked. If it goes through, we confirm your reservation if a space is still free, or request a full refund. Do not pay again.</p>
+            }
+            else
+            {
+                <p>The 10 minutes to pay are over. You were not charged.</p>
+                <a class="btn btn-primary" href="driver/search">Search again</a>
+            }
+        }
+        else if (item.PaymentStatus == PaymentStatus.Pending)
+        {
+            <strong>Approve the payment on your phone.</strong>
+            <p class="mb-0">This page updates by itself once the payment is confirmed.</p>
+        }
+        else if (item.PaymentStatus == PaymentStatus.ReviewRequired)
+        {
+            <strong>We are checking your payment with CamPay.</strong>
+            <p class="mb-0">Do not pay again. You will be notified of the result.</p>
+        }
+        else
+        {
+            <h2>Pay with mobile money</h2>
+            @if (item.PaymentStatus == PaymentStatus.Failed)
+            {
+                <p class="validation-message">The last payment did not go through. You were not charged and can try again.</p>
+            }
+            <EditForm Model="form" OnValidSubmit="PayAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="pay">
+                <DataAnnotationsValidator />
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="pay-phone">Mobile money number</label>
+                        <InputText id="pay-phone" type="tel" class="form-control" autocomplete="tel" aria-describedby="pay-phone-hint pay-phone-error" @bind-Value="form.Phone" />
+                        <div id="pay-phone-hint" class="form-text">For example 6 70 00 00 00.</div>
+                        <ValidationMessage id="pay-phone-error" For="() => form.Phone" />
+                    </div>
+                    <div class="col-12">
+                        <button class="btn btn-primary" type="submit" disabled="@busy">@(busy ? "Paying..." : $"Pay {item.PriceXaf:N0} XAF")</button>
+                    </div>
+                </div>
+            </EditForm>
+        }
+    </section>
+
+    @if (Held)
+    {
+        <p role="timer">Your space is kept for <strong>@Remaining.ToString("m\\:ss")</strong>.</p>
+    }
+
+    <section class="pk-card pk-section">
+        <h2>Your reservation</h2>
+        <dl class="row mb-0">
+            <dt class="col-sm-4">Car park</dt><dd class="col-sm-8">@item.ParkingLot, @item.Address</dd>
+            <dt class="col-sm-4">Space</dt><dd class="col-sm-8">@item.SpaceNumber (@item.Level)</dd>
+            <dt class="col-sm-4">Vehicle</dt><dd class="col-sm-8">@item.Plate</dd>
+            <dt class="col-sm-4">Arrival</dt><dd class="col-sm-8">@item.StartUtc.ToCameroonTime()</dd>
+            <dt class="col-sm-4">Departure</dt><dd class="col-sm-8">@item.EndUtc.ToCameroonTime()</dd>
+            <dt class="col-sm-4">Price</dt><dd class="col-sm-8 mb-0">@item.PriceXaf.ToString("N0") XAF</dd>
+        </dl>
+    </section>
+}
+
+@code {
+    private const int SecondsBetweenChecks = 5;
+
+    [Parameter] public string Code { get; set; } = "";
+
+    private readonly PhoneModel form = new();
+    private readonly CancellationTokenSource closed = new();
+    private string? userId;
+    private string? error;
+    private bool loaded;
+    private bool busy;
+    private ReservationItem? item;
+
+    private TimeSpan Remaining => (item?.HoldUntilUtc ?? DateTime.MinValue) - Clock.GetUtcNow().UtcDateTime;
+    private bool Held => item?.Status == ReservationStatus.PendingPayment && Remaining > TimeSpan.Zero;
+    private string Title => item?.Status switch
+    {
+        ReservationStatus.Confirmed => "Reservation confirmed",
+        ReservationStatus.PendingPayment => "Pay for your reservation",
+        _ => "Reservation"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        try
+        {
+            item = await Reservations.GetAsync(userId, Code);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading reservation failed");
+            error = "Your reservation could not be loaded. Reload the page to try again.";
+        }
+        loaded = true;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = WatchAsync();
+    }
+
+    // Moves the countdown every second and asks for the payment result every few seconds, until there is nothing to wait for.
+    private async Task WatchAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            for (var second = 1; await timer.WaitForNextTickAsync(closed.Token); second++)
+            {
+                var waiting = item?.PaymentStatus is PaymentStatus.Pending or PaymentStatus.ReviewRequired
+                    && item.HoldUntilUtc is not null;
+                if (loaded && !busy && !Held && !waiting)
+                {
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+                if (waiting && !busy && second % SecondsBetweenChecks == 0) await InvokeAsync(CheckPaymentAsync);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    private async Task CheckPaymentAsync()
+    {
+        try
+        {
+            item = await Reservations.RefreshAsync(userId!, Code, closed.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The next check or the background worker tries again.
+            Logger.LogWarning("Payment of reservation {Code} could not be checked ({ErrorType}).", Code, ex.GetType().Name);
+        }
+    }
+
+    private async Task PayAsync()
+    {
+        if (userId is null || busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            item = await Reservations.PayAsync(userId, Code, form.ToCamPayNumber());
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+            item = await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            // The payment may have started: the reloaded status tells the driver whether to wait or to try again.
+            Logger.LogError(ex, "Paying for reservation {Code} failed", Code);
+            error = "We could not reach the payment service. Check the status below before you try again.";
+            item = await ReloadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<ReservationItem?> ReloadAsync()
+    {
+        try
+        {
+            return await Reservations.GetAsync(userId!, Code);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Reloading reservation {Code} failed", Code);
+            // Without a known status, no form is shown that could charge twice.
+            error = "Your reservation could not be loaded. Reload the page before you pay again.";
+            return null;
+        }
+    }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    public void Dispose()
+    {
+        closed.Cancel();
+        closed.Dispose();
+    }
+
+    private sealed class PhoneModel
+    {
+        [Required(ErrorMessage = "Enter your mobile money number.")]
+        [RegularExpression(@"\s*(\+?237)?([\s-]*6)([\s-]*[0-9]){8}\s*", ErrorMessage = "Enter a Cameroon mobile number of 9 digits that starts with 6.")]
+        public string Phone { get; set; } = "";
+
+        // CamPay expects 2376XXXXXXXX.
+        public string ToCamPayNumber() => "237" + string.Concat(Phone.Where(char.IsAsciiDigit))[^9..];
+    }
+}

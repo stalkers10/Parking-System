@@ -1,8 +1,234 @@
 @page "/driver/search"
 @attribute [Authorize(Roles = AppRoles.Driver)]
+@using System.ComponentModel.DataAnnotations
+@using Parking.Data.Entities
+@using Parking.Services.Exceptions
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject IAvailabilityService Availability
+@inject TimeProvider Clock
+@inject IJSRuntime JS
+@inject ILogger<Search> Logger
 
 <PageTitle>Find a space</PageTitle>
 
-<div class="pk-page-header"><h1>Find a space</h1></div>
+<div class="pk-page-header">
+    <div><h1>Find a space</h1><p class="pk-page-description">Choose where and when you want to park. Times are in Cameroon time.</p></div>
+</div>
 
-<PagePlaceholder Title="Find a space" Owner="Member 3" Requirements="FR-09, FR-10" Branch="feature/search-page" Description="Search by city, date, start and end time and vehicle type; show free spaces and a price estimate." />
+<section class="pk-card pk-section">
+    <h2>Your stay</h2>
+    @if (cities is null)
+    {
+        <p class="muted">@(failed ? "The cities could not be loaded. Reload the page to try again." : "Loading cities...")</p>
+    }
+    else if (cities.Count == 0)
+    {
+        <div class="pk-empty"><strong>No car parks yet</strong><p>Car parks appear here once a manager adds them.</p></div>
+    }
+    else
+    {
+        <EditForm Model="form" OnValidSubmit="SearchAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="parking-search">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="search-city">City</label>
+                    <InputSelect id="search-city" class="form-select" aria-describedby="search-city-error" @bind-Value="form.City">
+                        <option value="">Choose a city</option>
+                        @foreach (var city in cities)
+                        {
+                            <option value="@city">@city</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage id="search-city-error" For="() => form.City" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="search-vehicle">Vehicle type</label>
+                    <InputSelect id="search-vehicle" class="form-select" @bind-Value="form.VehicleType">
+                        @foreach (var type in Enum.GetValues<VehicleType>())
+                        {
+                            <option value="@type">@(type == VehicleType.DisabledAccess ? "Disabled access" : type.ToString())</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="search-arrival">Arrival</label>
+                    <InputDate id="search-arrival" class="form-control" Type="InputDateType.DateTimeLocal" ParsingErrorMessage="Enter the arrival date and time." aria-describedby="search-arrival-error" @bind-Value="form.Arrival" />
+                    <ValidationMessage id="search-arrival-error" For="() => form.Arrival" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="search-departure">Departure</label>
+                    <InputDate id="search-departure" class="form-control" Type="InputDateType.DateTimeLocal" ParsingErrorMessage="Enter the departure date and time." aria-describedby="search-departure-error" @bind-Value="form.Departure" />
+                    <ValidationMessage id="search-departure-error" For="() => form.Departure" />
+                </div>
+                <div class="col-12">
+                    <button class="btn btn-primary" type="submit" disabled="@busy">Search</button>
+                </div>
+            </div>
+        </EditForm>
+    }
+</section>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+
+@if (request is not null && result is not null)
+{
+    <section class="pk-card pk-section" aria-busy="@busy">
+        <div class="pk-section-heading">
+            <div>
+                <h2>Car parks in @request.City</h2>
+                <p class="pk-page-description" role="status">@result.TotalCount found, @request.StartUtc.ToCameroonTime() to @request.EndUtc.ToCameroonTime()</p>
+            </div>
+        </div>
+        <div class="row g-3 align-items-end mb-3">
+            <div class="col-12"><SearchBox Placeholder="Car park name or address" SearchRequested="text => ReloadAsync(request with { Text = text, PageNumber = 1 })" /></div>
+            <div class="col-sm-6">
+                <label class="form-label" for="search-sort">Sort by</label>
+                <select id="search-sort" class="form-select" value="@request.Sort" @onchange="SortAsync">
+                    <option value="@ParkingSearchSort.MostFreeSpaces">Most free spaces</option>
+                    <option value="@ParkingSearchSort.Name">Name</option>
+                </select>
+            </div>
+            <div class="col-sm-6">
+                <div class="form-check">
+                    <input id="search-free" type="checkbox" class="form-check-input" checked="@request.OnlyWithFreeSpaces" @onchange="FilterFreeAsync" />
+                    <label class="form-check-label" for="search-free">Hide full car parks</label>
+                </div>
+            </div>
+        </div>
+
+        @if (result.Items.Count == 0)
+        {
+            <div class="pk-empty"><strong>No car park matches</strong><p>Car parks that close during your stay are not shown. Try other times or remove a filter.</p></div>
+        }
+        else
+        {
+            <div class="pk-record-list">
+                @foreach (var item in result.Items)
+                {
+                    <article class="pk-record flex-wrap" @key="item.Id">
+                        <div>
+                            <h3 class="h6 pk-record-text">@item.Name</h3>
+                            <div class="muted">@item.Address</div>
+                            <div class="muted">@Hours(item)</div>
+                        </div>
+                        <div class="text-sm-end">
+                            <span class="pk-badge @(item.FreeSpaces > 0 ? "pk-badge--success" : "pk-badge--danger")">@FreeLabel(item.FreeSpaces)</span>
+                            @if (item.FreeSpaces > 0 && item.EstimatedPriceXaf is null)
+                            {
+                                <div class="mt-1 muted">Price not set yet</div>
+                            }
+                            else if (item.FreeSpaces > 0)
+                            {
+                                <div class="mt-1"><strong class="pk-num">@item.EstimatedPriceXaf?.ToString("N0") XAF</strong> <span class="muted">estimated</span></div>
+                                <a class="btn btn-sm btn-primary mt-2" href="@BookUrl(item.Id)" aria-label="@($"Reserve at {item.Name}")">Reserve</a>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+            <div class="mt-3">
+                <Pager PageNumber="@result.PageNumber" TotalPages="@result.TotalPages" PageChanged="page => ReloadAsync(request with { PageNumber = page })" />
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private bool failed;
+    private bool busy;
+    private string? error;
+    private IReadOnlyList<string>? cities;
+    private ParkingSearchRequest? request;
+    private PagedResult<ParkingSearchItem>? result;
+    private readonly SearchModel form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Start with the next full hour, for two hours.
+        var now = Clock.GetUtcNow().UtcDateTime.ToCameroonDateTime();
+        form.Arrival = now.Date.AddHours(now.Hour + 1);
+        form.Departure = form.Arrival.AddHours(2);
+        try
+        {
+            cities = await Availability.ListCitiesAsync();
+            if (cities.Count == 1) form.City = cities[0];
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading cities failed");
+            failed = true;
+        }
+    }
+
+    // A new search keeps the sort and the filters that are on screen.
+    private Task SearchAsync() => ReloadAsync(new ParkingSearchRequest(
+        form.City, form.Arrival.FromCameroonToUtc(), form.Departure.FromCameroonToUtc(), form.VehicleType)
+    {
+        Text = result is null ? null : request?.Text,
+        Sort = request?.Sort ?? ParkingSearchSort.MostFreeSpaces,
+        OnlyWithFreeSpaces = request?.OnlyWithFreeSpaces ?? false
+    });
+
+    private Task SortAsync(ChangeEventArgs args) =>
+        Enum.TryParse<ParkingSearchSort>(args.Value?.ToString(), out var sort)
+            ? ReloadAsync(request! with { Sort = sort, PageNumber = 1 }) : Task.CompletedTask;
+
+    private Task FilterFreeAsync(ChangeEventArgs args) =>
+        ReloadAsync(request! with { OnlyWithFreeSpaces = args.Value is true, PageNumber = 1 });
+
+    private async Task ReloadAsync(ParkingSearchRequest next)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            result = await Availability.SearchAsync(next);
+            request = next;
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+            result = null;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Parking search failed");
+            error = "The search could not be completed. Please try again.";
+            result = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    private string BookUrl(int parkingLotId) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"driver/book?lot={parkingLotId}&from={request!.StartUtc.ToCameroonDateTime():yyyy-MM-ddTHH:mm}&to={request.EndUtc.ToCameroonDateTime():yyyy-MM-ddTHH:mm}&type={request.VehicleType}");
+
+    private static string Hours(ParkingSearchItem item) => item.IsOpen24Hours
+        ? "Open 24 hours" : $"Open {item.OpeningTime:HH\\:mm} to {item.ClosingTime:HH\\:mm}";
+
+    private static string FreeLabel(int count) => count switch
+    {
+        0 => "No free space",
+        1 => "1 free space",
+        _ => $"{count} free spaces"
+    };
+
+    private sealed class SearchModel
+    {
+        [Required(ErrorMessage = "Choose a city.")]
+        public string City { get; set; } = "";
+        public VehicleType VehicleType { get; set; }
+        public DateTime Arrival { get; set; }
+        public DateTime Departure { get; set; }
+    }
+}

@@ -1,5 +1,7 @@
+
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Parking.Data.Entities;
 
 namespace Parking.Data;
@@ -12,6 +14,15 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<Refund> Refunds => Set<Refund>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<ParkingLot> ParkingLots => Set<ParkingLot>();
+
+    public DbSet<ParkingLevel> ParkingLevels => Set<ParkingLevel>();
+
+    public DbSet<ParkingSpace> ParkingSpaces => Set<ParkingSpace>();
+
+    public DbSet<PricingRule> PricingRules => Set<PricingRule>();
+
+    public DbSet<Reservation> Reservations => Set<Reservation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -56,6 +67,82 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .HasFilter("[DeduplicationKey] IS NOT NULL");
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId);
             entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+        });
+
+        // Parking lot -> Levels
+        builder.Entity<ParkingLot>()
+            .HasMany(p => p.Levels)
+            .WithOne(l => l.ParkingLot)
+            .HasForeignKey(l => l.ParkingLotId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Parking level -> Spaces
+        builder.Entity<ParkingLevel>()
+            .HasMany<ParkingSpace>()
+            .WithOne(s => s.ParkingLevel)
+            .HasForeignKey(s => s.ParkingLevelId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Parking lot -> Pricing rules
+        builder.Entity<PricingRule>()
+            .HasOne(p => p.ParkingLot)
+            .WithMany()
+            .HasForeignKey(p => p.ParkingLotId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Latitude and longitude precision
+        builder.Entity<ParkingLot>()
+            .Property(p => p.Latitude)
+            .HasPrecision(9, 6);
+
+        builder.Entity<ParkingLot>()
+            .Property(p => p.Longitude)
+            .HasPrecision(9, 6);
+
+        // Pricing decimal precision
+        builder.Entity<PricingRule>()
+            .Property(p => p.HourlyRate)
+            .HasPrecision(10, 2);
+
+        builder.Entity<PricingRule>()
+            .Property(p => p.DailyRate)
+            .HasPrecision(10, 2);
+
+        builder.Entity<PricingRule>()
+            .Property(p => p.NightRate)
+            .HasPrecision(10, 2);
+
+        builder.Entity<PricingRule>()
+            .Property(p => p.MaximumDailyPrice)
+            .HasPrecision(10, 2);
+
+        // Prevent duplicate space numbers on the same level
+        builder.Entity<ParkingSpace>()
+            .HasIndex(s => new { s.ParkingLevelId, s.SpaceNumber })
+            .IsUnique();
+
+        builder.Entity<Reservation>(entity =>
+        {
+            entity.ToTable(table => table.HasCheckConstraint("CK_Reservations_EndAfterStart", "[EndUtc] > [StartUtc]"));
+            entity.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            // Databases do not remember that a date is UTC, and services refuse dates that do not say so.
+            var utc = new ValueConverter<DateTime, DateTime>(x => x, x => DateTime.SpecifyKind(x, DateTimeKind.Utc));
+            entity.Property(x => x.StartUtc).HasConversion(utc);
+            entity.Property(x => x.EndUtc).HasConversion(utc);
+            entity.Property(x => x.CreatedAtUtc).HasConversion(utc);
+            entity.Property(x => x.HoldUntilUtc).HasConversion(utc);
+            entity.Property(x => x.Status).IsConcurrencyToken();
+            entity.HasIndex(x => x.Code).IsUnique();
+            entity.HasIndex(x => new { x.ParkingSpaceId, x.StartUtc, x.EndUtc });
+            // Small index for the job that looks for payments of held reservations.
+            entity.HasIndex(x => x.HoldUntilUtc).HasFilter("[HoldUntilUtc] IS NOT NULL");
+            // Reservations are history: a user, vehicle or space that has some cannot be deleted.
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Vehicle).WithMany().HasForeignKey(x => x.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.ParkingSpace).WithMany().HasForeignKey(x => x.ParkingSpaceId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

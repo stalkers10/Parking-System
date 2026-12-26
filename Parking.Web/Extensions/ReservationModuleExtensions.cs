@@ -1,10 +1,16 @@
+using Parking.Services.Implementations;
+using Parking.Services.Interfaces;
+using Parking.Web.Services;
+
 namespace Parking.Web.Extensions;
 
 public static class ReservationModuleExtensions
 {
     public static IServiceCollection AddReservationModule(this IServiceCollection services)
     {
-        // Register the availability and reservation services here (Member 3).
+        services.AddScoped<IAvailabilityService, AvailabilityService>();
+        services.AddScoped<IReservationService, ReservationService>();
+        services.AddHostedService<ReservationWorker>();
         return services;
     }
 }
