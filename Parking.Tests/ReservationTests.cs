@@ -443,6 +443,21 @@ public sealed class ReservationTests
         Assert.Equal((Ten.AddHours(2), 1000, null), (longer.EndUtc, longer.PriceXaf, longer.Extension));
     }
 
+    // BR-07: the manager's price, with a maximum of 1200 XAF per day.
+    [Fact]
+    public async Task Extend_Price_FollowsTheManagersRule()
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.PaidAsync();
+        await using var context = app.Database.CreateContext();
+        await context.PricingRules.ExecuteUpdateAsync(x => x.SetProperty(p => p.MaximumDailyPrice, 1200));
+        Assert.Equal(200, (await app.Reservations.ExtendAsync("ann", code, Ten.AddHours(6))).Extension!.PriceXaf);
+
+        await context.PricingRules.ExecuteUpdateAsync(x => x.SetProperty(p => p.IsActive, false));
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => app.Reservations.ExtendAsync("ann", code, Ten.AddHours(6)));
+        Assert.Contains("no price", error.Message);
+    }
+
     [Fact]
     public async Task Extend_BrokenRule_IsRejected()
     {

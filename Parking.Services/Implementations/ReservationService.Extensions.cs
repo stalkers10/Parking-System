@@ -17,7 +17,7 @@ public sealed partial class ReservationService
         if (newEndUtc.Kind != DateTimeKind.Utc) throw new ArgumentException("End must be UTC.", nameof(newEndUtc));
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
         var keys = await context.Reservations.Where(x => x.Code == code && x.UserId == userId)
-            .Select(x => new { x.VehicleId, VehicleType = x.Vehicle.Type, x.ParkingSpace.ParkingLevel.ParkingLotId })
+            .Select(x => new { x.VehicleId, VehicleType = x.Vehicle.Type, SpaceType = x.ParkingSpace.Type, x.ParkingSpace.ParkingLevel.ParkingLotId })
             .SingleOrDefaultAsync(cancellationToken) ?? throw new KeyNotFoundException("Reservation not found.");
 
         Reservation reservation;
@@ -35,8 +35,10 @@ public sealed partial class ReservationService
             if (!await CanStayAsync(context, reservation, newEndUtc, keys.ParkingLotId, keys.VehicleType, now, cancellationToken))
                 throw new BusinessRuleException("The space is not free, or the car park is closed, for the added time.");
 
-            var price = TemporaryPrice.Estimate(reservation.StartUtc, newEndUtc)
-                - TemporaryPrice.Estimate(reservation.StartUtc, reservation.EndUtc);
+            // The added time costs what the longer stay costs more, so a daily maximum (BR-07) also counts here.
+            var rules = await context.PricingRulesAsync([keys.ParkingLotId], reservation.StartUtc, cancellationToken);
+            var price = PriceUntil(newEndUtc) - PriceUntil(reservation.EndUtc)
+                ?? throw new BusinessRuleException("This car park has no price for this space at the moment.");
             if (price + reservation.PriceXaf > int.MaxValue) throw new BusinessRuleException("This stay is too long.");
             var number = await context.ReservationExtensions.CountAsync(x => x.ReservationId == reservation.Id, cancellationToken) + 1;
             extension = new ReservationExtension
@@ -49,6 +51,8 @@ public sealed partial class ReservationService
             if (extension.PriceXaf == 0) Apply(context, extension);
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            long? PriceUntil(DateTime end) => rules.PriceFor(keys.ParkingLotId, keys.SpaceType, reservation.StartUtc, end);
         }
 
         if (extension.Status == ExtensionStatus.Applied) await MoveReminderAsync(reservation, cancellationToken);
