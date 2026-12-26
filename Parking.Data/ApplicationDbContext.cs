@@ -23,6 +23,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<PricingRule> PricingRules => Set<PricingRule>();
 
     public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<AccessLog> AccessLogs => Set<AccessLog>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -142,6 +143,16 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             entity.HasOne(x => x.Vehicle).WithMany().HasForeignKey(x => x.VehicleId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.ParkingSpace).WithMany().HasForeignKey(x => x.ParkingSpaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<AccessLog>(entity =>
+        {
+            var utc = new ValueConverter<DateTime, DateTime>(x => x, x => DateTime.SpecifyKind(x, DateTimeKind.Utc));
+            entity.Property(x => x.EntryAtUtc).HasConversion(utc);
+            // Two agents must not fix two different fees for the same exit.
+            entity.Property(x => x.ExitAtUtc).HasConversion(utc).IsConcurrencyToken();
+            entity.HasOne(x => x.Reservation).WithOne().HasForeignKey<AccessLog>(x => x.ReservationId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

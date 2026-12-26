@@ -1,8 +1,189 @@
 @page "/agent/exit"
 @attribute [Authorize(Roles = AppRoles.Agent)]
+@using System.ComponentModel.DataAnnotations
+@using Parking.Data.Entities
+@using Parking.Services.Exceptions
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@implements IDisposable
+@inject IAccessService Access
+@inject IJSRuntime JS
+@inject ILogger<Exit> Logger
 
 <PageTitle>Exit validation</PageTitle>
 
-<div class="pk-page-header"><h1>Exit validation</h1></div>
+<div class="pk-page-header">
+    <div><h1>Exit validation</h1><p class="pk-page-description">Let the vehicle out only when this page says that the exit is accepted.</p></div>
+</div>
 
-<PagePlaceholder Title="Exit validation" Owner="Member 1" Requirements="FR-19, FR-17" Branch="feature/agent-exit" Description="Register the exit, compute the overstay fee and release the space." />
+<section class="pk-card pk-section">
+    <EditForm Model="form" OnValidSubmit="ValidateAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="exit">
+        <DataAnnotationsValidator />
+        <label class="form-label" for="exit-key">Reservation code or licence plate</label>
+        <InputText @ref="input" id="exit-key" class="form-control form-control-lg" autocomplete="off" autocapitalize="characters" aria-describedby="exit-key-hint exit-key-error" @bind-Value="form.CodeOrPlate" />
+        <div id="exit-key-hint" class="form-text">Spaces and hyphens are ignored.</div>
+        <ValidationMessage id="exit-key-error" For="() => form.CodeOrPlate" />
+        <button class="btn btn-primary mt-3" type="submit" disabled="@busy">@(busy ? "Checking..." : "Validate exit")</button>
+    </EditForm>
+</section>
+
+<div role="status">
+    @if (failed)
+    {
+        <div class="alert alert-warning">The exit could not be checked. Please try again before the vehicle leaves.</div>
+    }
+    @if (refusal is not null)
+    {
+        <div class="alert alert-danger">
+            <h2>Exit refused: @checkedKey</h2>
+            <p class="mb-0">@refusal</p>
+        </div>
+    }
+    else if (item is { Completed: true })
+    {
+        <div class="alert alert-success">
+            <h2>Exit accepted</h2>
+            <p class="fs-4 mb-2">@item.Plate can leave. Space <strong>@item.SpaceNumber</strong> is free.</p>
+            <p class="mb-0">@item.ParkingLot, reservation @item.Code. @(item.FeeXaf > 0 ? $"Overstay fee of {item.FeeXaf:N0} XAF paid." : "No extra fee.")</p>
+        </div>
+    }
+    else if (item is not null)
+    {
+        <div class="alert alert-warning">
+            <h2>Overstay fee: @item.FeeXaf.ToString("N0") XAF</h2>
+            <p>@item.Plate had to leave by @item.EndUtc.ToCameroonTime() and came to the exit on @item.ExitAtUtc.ToCameroonTime(). Each started hour is charged.</p>
+            <p class="mb-0">
+                @(item.Payment switch
+                {
+                    PaymentStatus.Pending => "Ask the driver to approve the payment on their phone. This page updates by itself.",
+                    PaymentStatus.ReviewRequired => "The payment result is unknown. Do not charge again: an administrator must check it under Payment review.",
+                    PaymentStatus.Failed => "The last payment did not go through and nothing was charged. Try again below.",
+                    _ => "The driver must pay before leaving."
+                })
+            </p>
+        </div>
+    }
+</div>
+
+@if (item is { Completed: false, Payment: null or PaymentStatus.Failed })
+{
+    <section class="pk-card pk-section">
+        <h2>Charge the driver</h2>
+        <EditForm Model="phoneForm" OnValidSubmit="PayAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="exit-fee">
+            <DataAnnotationsValidator />
+            <label class="form-label" for="exit-phone">Driver's mobile money number</label>
+            <InputText id="exit-phone" type="tel" class="form-control" autocomplete="off" aria-describedby="exit-phone-hint exit-phone-error" @bind-Value="phoneForm.Phone" />
+            <div id="exit-phone-hint" class="form-text">For example 6 70 00 00 00.</div>
+            <ValidationMessage id="exit-phone-error" For="() => phoneForm.Phone" />
+            <button class="btn btn-primary mt-3" type="submit" disabled="@busy">Request @item.FeeXaf.ToString("N0") XAF</button>
+        </EditForm>
+    </section>
+}
+
+@code {
+    private readonly CancellationTokenSource closed = new();
+    private readonly ExitModel form = new();
+    private PhoneModel phoneForm = new();
+    private InputText? input;
+    private ExitItem? item;
+    private string? refusal;
+    private string? checkedKey;
+    private bool failed;
+    private bool busy;
+
+    private bool WaitingForPayment => item is { Completed: false, Payment: PaymentStatus.Pending or PaymentStatus.ReviewRequired };
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = WatchPaymentAsync();
+    }
+
+    private async Task ValidateAsync()
+    {
+        checkedKey = form.CodeOrPlate.Trim();
+        item = null;
+        phoneForm = new();
+        await RunAsync(() => Access.ValidateExitAsync(form.CodeOrPlate));
+        // Ready for the next vehicle.
+        if (item is { Completed: true }) form.CodeOrPlate = "";
+        if (item is not { Completed: false } && input?.Element is { } element) await element.FocusAsync();
+    }
+
+    private async Task PayAsync()
+    {
+        var code = item!.Code;
+        await RunAsync(() => Access.PayExitFeeAsync(code, phoneForm.ToCamPayNumber()));
+        // The request may have reached the driver's phone: show the real status before anybody charges again.
+        if (!failed) return;
+        item = null;
+        await RunAsync(() => Access.ValidateExitAsync(code));
+    }
+
+    private async Task RunAsync(Func<Task<ExitItem>> action)
+    {
+        if (busy) return;
+        busy = true;
+        failed = false;
+        refusal = null;
+        try
+        {
+            item = await action();
+        }
+        catch (BusinessRuleException ex)
+        {
+            item = null;
+            refusal = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Exit validation failed");
+            failed = true;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task WatchPaymentAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(closed.Token))
+                await InvokeAsync(async () =>
+                {
+                    if (!WaitingForPayment || busy) return;
+                    checkedKey = item!.Code;
+                    await RunAsync(() => Access.ValidateExitAsync(checkedKey));
+                    StateHasChanged();
+                });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    public void Dispose()
+    {
+        closed.Cancel();
+        closed.Dispose();
+    }
+
+    private sealed class ExitModel
+    {
+        [Required(ErrorMessage = "Enter a reservation code or a licence plate."), StringLength(30, ErrorMessage = "This is too long for a code or a plate.")]
+        public string CodeOrPlate { get; set; } = "";
+    }
+
+    private sealed class PhoneModel
+    {
+        [Required(ErrorMessage = "Enter the driver's mobile money number.")]
+        [RegularExpression(@"\s*(\+?237)?([\s-]*6)([\s-]*[0-9]){8}\s*", ErrorMessage = "Enter a Cameroon mobile number of 9 digits that starts with 6.")]
+        public string Phone { get; set; } = "";
+
+        // CamPay expects 2376XXXXXXXX.
+        public string ToCamPayNumber() => "237" + string.Concat(Phone.Where(char.IsAsciiDigit))[^9..];
+    }
+}

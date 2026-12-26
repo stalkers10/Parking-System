@@ -1,17 +1,21 @@
 @page "/driver"
 @attribute [Authorize(Roles = AppRoles.Driver)]
 @using System.Security.Claims
+@using Parking.Data.Entities
 @using Parking.Services.Interfaces
+@using Parking.Services.Models
 @inject AuthenticationStateProvider Auth
 @inject IVehicleService VehicleService
 @inject INotificationService NotificationService
 @inject IPaymentService PaymentService
+@inject IReservationService ReservationService
 @inject ILogger<DriverDashboard> Logger
 
 <PageTitle>My dashboard</PageTitle>
 
 <div class="pk-page-header">
-    <div><h1>My dashboard</h1><p class="pk-page-description">Your vehicles, updates and payments.</p></div>
+    <div><h1>My dashboard</h1><p class="pk-page-description">Your reservations, vehicles, updates and payments.</p></div>
+    <a class="btn btn-primary" href="driver/search">Find a space</a>
 </div>
 
 @if (error)
@@ -20,12 +24,14 @@
 }
 
 <div class="pk-grid">
+    <StatCard Title="Active reservations" Value="@(reservations?.ToString("N0") ?? "—")" Hint="Confirmed or in progress" Href="driver/reservations" />
     <StatCard Title="My vehicles" Value="@(vehicles?.ToString("N0") ?? "—")" Hint="Registered for parking" Href="driver/vehicles" />
     <StatCard Title="Notifications" Value="@(unread?.ToString("N0") ?? "—")" Hint="Unread" Href="notifications" />
     <StatCard Title="Payments and receipts" Value="@(payments?.ToString("N0") ?? "—")" Hint="All your payments" Href="driver/payments" />
 </div>
 
 @code {
+    private int? reservations;
     private int? vehicles;
     private int? unread;
     private int? payments;
@@ -37,6 +43,7 @@
         if (userId is null) return;
         try
         {
+            reservations = await CountAsync(ReservationStatus.Confirmed) + await CountAsync(ReservationStatus.InProgress);
             vehicles = (await VehicleService.ListAsync(userId)).Count;
             unread = await NotificationService.UnreadCountAsync(userId);
             payments = (await PaymentService.ListAsync(userId, 1, 1)).TotalCount;
@@ -46,5 +53,8 @@
             Logger.LogError(ex, "Loading the dashboard failed");
             error = true;
         }
+
+        async Task<int> CountAsync(ReservationStatus status) =>
+            (await ReservationService.ListAsync(userId, new ReservationListRequest { Status = status, PageSize = 1 })).TotalCount;
     }
 }

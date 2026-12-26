@@ -7,18 +7,12 @@ using Parking.Services.Interfaces;
 
 namespace Parking.Services.Services;
 
-public class ParkingLotService : IParkingLotService
+public class ParkingLotService(IDbContextFactory<ApplicationDbContext> factory) : IParkingLotService
 {
-    private readonly ApplicationDbContext _context;
-
-    public ParkingLotService(ApplicationDbContext context)
-    {
-        _context = context;
-    }
-
     public async Task<IReadOnlyList<ParkingLotDto>> GetAllAsync()
     {
-        return await _context.ParkingLots
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingLots
             .AsNoTracking()
             .OrderBy(p => p.City)
             .ThenBy(p => p.Name)
@@ -41,7 +35,8 @@ public class ParkingLotService : IParkingLotService
 
     public async Task<ParkingLotDto?> GetByIdAsync(int id)
     {
-        return await _context.ParkingLots
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingLots
             .AsNoTracking()
             .Where(p => p.Id == id)
             .Select(p => new ParkingLotDto
@@ -64,16 +59,17 @@ public class ParkingLotService : IParkingLotService
     public async Task<ParkingLotDto> CreateAsync(
         CreateParkingLotRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        bool exists = await _context.ParkingLots.AnyAsync(p =>
+        bool exists = await context.ParkingLots.AnyAsync(p =>
             p.Name == request.Name &&
             p.City == request.City);
 
         if (exists)
         {
             throw new InvalidOperationException(
-                "A parking lot with this name already exists in this city.");
+                "A car park with this name already exists in this city.");
         }
 
         var parkingLot = new ParkingLot
@@ -90,9 +86,9 @@ public class ParkingLotService : IParkingLotService
             CreatedAt = DateTime.UtcNow
         };
 
-        _context.ParkingLots.Add(parkingLot);
+        context.ParkingLots.Add(parkingLot);
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return new ParkingLotDto
         {
@@ -114,15 +110,16 @@ public class ParkingLotService : IParkingLotService
         int id,
         CreateParkingLotRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var parkingLot = await _context.ParkingLots
+        var parkingLot = await context.ParkingLots
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (parkingLot == null)
             return false;
 
-        bool duplicate = await _context.ParkingLots.AnyAsync(p =>
+        bool duplicate = await context.ParkingLots.AnyAsync(p =>
             p.Id != id &&
             p.Name == request.Name &&
             p.City == request.City);
@@ -130,7 +127,7 @@ public class ParkingLotService : IParkingLotService
         if (duplicate)
         {
             throw new InvalidOperationException(
-                "Another parking lot with this name already exists in this city.");
+                "Another car park with this name already exists in this city.");
         }
 
         parkingLot.Name = request.Name.Trim();
@@ -142,14 +139,15 @@ public class ParkingLotService : IParkingLotService
         parkingLot.ClosingTime = request.ClosingTime;
         parkingLot.IsOpen24Hours = request.IsOpen24Hours;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
 
     public async Task<bool> DeactivateAsync(int id)
     {
-        var parkingLot = await _context.ParkingLots
+        await using var context = await factory.CreateDbContextAsync();
+        var parkingLot = await context.ParkingLots
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (parkingLot == null)
@@ -157,7 +155,7 @@ public class ParkingLotService : IParkingLotService
 
         parkingLot.IsActive = false;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
@@ -168,7 +166,7 @@ public class ParkingLotService : IParkingLotService
         ArgumentNullException.ThrowIfNull(request);
 
         if (string.IsNullOrWhiteSpace(request.Name))
-            throw new ArgumentException("Parking lot name is required.");
+            throw new ArgumentException("Car park name is required.");
 
         if (string.IsNullOrWhiteSpace(request.Address))
             throw new ArgumentException("Address is required.");

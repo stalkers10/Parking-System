@@ -3,7 +3,7 @@ using Parking.Services.Rules;
 
 namespace Parking.Tests;
 
-// BR-07. Times are in Cameroon (UTC+1). Day 500 per hour, night (22:00 to 06:00) 200 per hour.
+// BR-07, BR-08. Times are in Cameroon (UTC+1). Day 500 per hour, night (22:00 to 06:00) 200 per hour.
 public sealed class PricingTests
 {
     [Theory]
@@ -23,6 +23,20 @@ public sealed class PricingTests
         };
         var start = new DateTime(2027, 1, 4, 0, 0, 0, DateTimeKind.Utc).AddHours(localHour - 1);
         Assert.Equal(expected, Pricing.Calculate(rule, start, start.AddMinutes(minutes)));
+    }
+
+    // BR-08
+    [Theory]
+    [InlineData(-30, 0)]
+    [InlineData(0, 0)]
+    [InlineData(1, 500)]
+    [InlineData(60, 500)]
+    [InlineData(61, 1000)]
+    public void CalculateOverstayFee_EachStartedHour_CostsTheHourlyRate(int minutesLate, long expected)
+    {
+        var end = new DateTime(2027, 1, 4, 23, 0, 0, DateTimeKind.Utc);
+        var rule = new PricingRule { HourlyRate = 500, NightRate = 200, MaximumDailyPrice = 600 };
+        Assert.Equal(expected, Pricing.CalculateOverstayFee(rule, end, end.AddMinutes(minutesLate)));
     }
 
     [Fact]

@@ -155,6 +155,35 @@ namespace Parking.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("Parking.Data.Entities.AccessLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("EntryAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ExitAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ExtraFeeXaf")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReservationId")
+                        .IsUnique();
+
+                    b.ToTable("AccessLogs");
+                });
+
             modelBuilder.Entity("Parking.Data.Entities.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -673,6 +702,17 @@ namespace Parking.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Parking.Data.Entities.AccessLog", b =>
+                {
+                    b.HasOne("Parking.Data.Entities.Reservation", "Reservation")
+                        .WithOne()
+                        .HasForeignKey("Parking.Data.Entities.AccessLog", "ReservationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Reservation");
                 });
 
             modelBuilder.Entity("Parking.Data.Entities.Notification", b =>
