@@ -20,4 +20,7 @@ public class Reservation
     // Until when the space is kept while the driver pays. Cleared once a successful payment has been handled,
     // so a value on an Expired reservation means it was never paid, not that the driver did not come.
     public DateTime? HoldUntilUtc { get; set; }
+
+    // Set only when the driver cancels. The refund depends on this moment (BR-09).
+    public DateTime? CancelledAtUtc { get; set; }
 }

@@ -8,9 +8,11 @@
 @using Parking.Services.Extensions
 @using Parking.Services.Interfaces
 @using Parking.Services.Models
+@using Parking.Web.Services
 @implements IDisposable
 @inject AuthenticationStateProvider Auth
 @inject IReservationService Reservations
+@inject AlertService Alerts
 @inject TimeProvider Clock
 @inject IJSRuntime JS
 @inject ILogger<Pay> Logger
@@ -117,8 +119,15 @@ else
             <dt class="col-sm-4">Departure</dt><dd class="col-sm-8">@item.EndUtc.ToCameroonTime()</dd>
             <dt class="col-sm-4">Price</dt><dd class="col-sm-8 mb-0">@item.PriceXaf.ToString("N0") XAF</dd>
         </dl>
+        @if (item.Status == ReservationStatus.Confirmed || Held)
+        {
+            <button type="button" class="btn btn-outline-danger mt-3" disabled="@busy" @onclick="AskCancelAsync">Cancel reservation</button>
+        }
     </section>
 }
+
+<ConfirmDialog Visible="@(cancelRefund is not null)" Title="Cancel reservation" Message="@CancelMessage"
+               ConfirmText="Cancel reservation" DismissText="Keep reservation" Danger="true" Responded="CancelAsync" />
 
 @code {
     private const int SecondsBetweenChecks = 5;
@@ -132,9 +141,16 @@ else
     private bool loaded;
     private bool busy;
     private ReservationItem? item;
+    // The refund shown in the open dialog. Null while the dialog is closed.
+    private int? cancelRefund;
 
     private TimeSpan Remaining => (item?.HoldUntilUtc ?? DateTime.MinValue) - Clock.GetUtcNow().UtcDateTime;
     private bool Held => item?.Status == ReservationStatus.PendingPayment && Remaining > TimeSpan.Zero;
+    private string CancelMessage => item?.Status != ReservationStatus.Confirmed
+        ? "The space will be released. If you already approved a payment, you get all of it back."
+        : cancelRefund > 0
+            ? $"You get {cancelRefund:N0} of {item.PriceXaf:N0} XAF back, after an administrator approves the refund."
+            : "Your stay has already started, so you get no money back.";
     private string Title => item?.Status switch
     {
         ReservationStatus.Confirmed => "Reservation confirmed",
@@ -217,6 +233,45 @@ else
             // The payment may have started: the reloaded status tells the driver whether to wait or to try again.
             Logger.LogError(ex, "Paying for reservation {Code} failed", Code);
             error = "We could not reach the payment service. Check the status below before you try again.";
+            item = await ReloadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task AskCancelAsync() => ChangeAsync(async () => cancelRefund = await Reservations.GetCancellationRefundAsync(userId!, Code));
+
+    private async Task CancelAsync(bool confirmed)
+    {
+        var refund = cancelRefund;
+        cancelRefund = null;
+        if (!confirmed || refund is null) return;
+        await ChangeAsync(async () =>
+        {
+            item = await Reservations.CancelAsync(userId!, Code, refund.Value);
+            Alerts.Show(AlertKind.Success, "Your reservation is cancelled.");
+        });
+    }
+
+    private async Task ChangeAsync(Func<Task> action)
+    {
+        if (userId is null || busy) return;
+        busy = true;
+        try
+        {
+            await action();
+        }
+        catch (BusinessRuleException ex)
+        {
+            Alerts.Show(AlertKind.Danger, ex.Message);
+            item = await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Changing reservation {Code} failed", Code);
+            Alerts.Show(AlertKind.Danger, "The action could not be completed. Please try again.");
             item = await ReloadAsync();
         }
         finally

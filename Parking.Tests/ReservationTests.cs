@@ -190,6 +190,113 @@ public sealed class ReservationTests
         };
     }
 
+    // FR-12, BR-09: the stay costs 1000 XAF and starts two hours after Now.
+    [Theory]
+    [InlineData(0, 1000, RefundStatus.AwaitingApproval)]  // exactly two hours before
+    [InlineData(1, 500, RefundStatus.AwaitingApproval)]
+    [InlineData(119, 500, RefundStatus.AwaitingApproval)]
+    [InlineData(120, 0, RefundStatus.NoRefund)]           // the stay has started
+    public async Task Cancel_PaidReservation_RefundsByCancellationTime(int minutesLater, int expected, RefundStatus status)
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.PaidAsync();
+        app.Clock.Now = Now.AddMinutes(minutesLater);
+
+        var refund = await app.Reservations.GetCancellationRefundAsync("ann", code);
+        var item = await app.Reservations.CancelAsync("ann", code, refund);
+
+        Assert.Equal((expected, ReservationStatus.Cancelled), (refund, item.Status));
+        Assert.Equal([(expected, status)], await app.RefundsAsync());
+        Assert.Equal(0, await app.NotificationsAsync("approaching its end"));
+        Assert.Equal(1, await app.NotificationsAsync("is cancelled"));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => app.Reservations.CancelAsync("ann", code, 0));
+        await app.Reservations.SettleAllAsync();
+        Assert.Single(await app.RefundsAsync());
+    }
+
+    [Fact]
+    public async Task Cancel_RefundChangedSinceShown_IsRejected()
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.PaidAsync();
+        app.Clock.Now = Now.AddMinutes(1);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => app.Reservations.CancelAsync("ann", code, 1000));
+        Assert.Contains("500 XAF", error.Message);
+        Assert.Equal(ReservationStatus.Confirmed, await app.StatusAsync(code));
+        Assert.Empty(await app.RefundsAsync());
+    }
+
+    [Theory]
+    [InlineData(0, 1000)]    // the last moment for a full refund
+    [InlineData(120, 500)]   // the last moment before the start
+    public async Task Cancel_ClockPassesALimitMeanwhile_PaysTheAgreedRefund(int minutesLater, int expected)
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.PaidAsync();
+        app.Clock.Now = Now.AddMinutes(minutesLater).AddMilliseconds(minutesLater == 0 ? 0 : -1);
+        app.Clock.Step = TimeSpan.FromMilliseconds(1);
+
+        await app.Reservations.CancelAsync("ann", code, expected);
+        Assert.Equal([(expected, RefundStatus.AwaitingApproval)], await app.RefundsAsync());
+    }
+
+    [Fact]
+    public async Task Cancel_InterruptedRefund_IsRequestedLaterWithTheSameAmount()
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.PaidAsync();
+        await app.Reservations.CancelAsync("ann", code, 1000);
+        // As if the application had stopped between the cancellation and the refund request.
+        await using (var context = app.Database.CreateContext()) await context.Refunds.ExecuteDeleteAsync();
+
+        app.Clock.Now = Now.AddHours(3);
+        await app.Reservations.SettleAllAsync();
+        Assert.Equal([(1000, RefundStatus.AwaitingApproval)], await app.RefundsAsync());
+    }
+
+    [Fact]
+    public async Task Cancel_UnpaidHold_FreesSpaceAndVehicleAtOnce()
+    {
+        await using var app = await App.CreateAsync();
+        var item = await app.Reservations.CreateAsync("ann", Request);
+        await app.Reservations.CancelAsync("ann", item.Code, 0);
+
+        Assert.Equal(2, await app.FreeCarSpacesAsync());
+        await app.Reservations.CreateAsync("ann", Request);
+        await app.Reservations.SettleAllAsync();
+        Assert.Equal(ReservationStatus.Cancelled, await app.StatusAsync(item.Code));
+        Assert.Empty(await app.RefundsAsync());
+    }
+
+    [Fact]
+    public async Task Cancel_HoldWithPaymentUnderway_RefundsInFullIfItArrives()
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.HoldWithPendingPaymentAsync();
+        await app.Reservations.CancelAsync("ann", code, 0);
+        app.Clock.Now = Now.AddMinutes(5);
+        app.CamPay.Status = "SUCCESSFUL";
+        await app.Reservations.RefreshAsync("ann", code);
+
+        Assert.Equal(ReservationStatus.Cancelled, await app.StatusAsync(code));
+        Assert.Equal([(1000, RefundStatus.AwaitingApproval)], await app.RefundsAsync());
+    }
+
+    [Fact]
+    public async Task Cancel_NotAllowed_ChangesNothing()
+    {
+        await using var app = await App.CreateAsync();
+        var code = await app.PaidAsync();
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => app.Reservations.GetCancellationRefundAsync("ben", code));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => app.Reservations.CancelAsync("ben", code, 1000));
+
+        await using (var context = app.Database.CreateContext())
+            await context.Reservations.ExecuteUpdateAsync(x => x.SetProperty(r => r.Status, ReservationStatus.InProgress));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => app.Reservations.CancelAsync("ann", code, 0));
+        Assert.Equal(ReservationStatus.InProgress, await app.StatusAsync(code));
+    }
+
     // The provider can confirm a payment after the hold has ended.
     [Theory]
     [InlineData(0, "A1")]  // still free
@@ -253,7 +360,14 @@ public sealed class ReservationTests
     private sealed class MutableClock : TimeProvider
     {
         public DateTime Now { get; set; } = ReservationTests.Now;
-        public override DateTimeOffset GetUtcNow() => new(Now);
+        // Added after every reading, like a real clock that never stands still.
+        public TimeSpan Step { get; set; }
+        public override DateTimeOffset GetUtcNow()
+        {
+            var now = Now;
+            Now += Step;
+            return new(now);
+        }
     }
 
     private sealed class FakeCamPay : ICamPayClient
@@ -309,8 +423,21 @@ public sealed class ReservationTests
             var app = new App(database);
             app.Reservations = new ReservationService(database, new PaymentService(database, app.CamPay, app.Clock),
                 new RefundService(database, app.CamPay, app.Clock, new RefundPolicy()),
-                new NotificationService(database, app.Clock), app.Clock, NullLogger<ReservationService>.Instance);
+                new NotificationService(database, app.Clock), new RefundPolicy(), app.Clock, NullLogger<ReservationService>.Instance);
             return app;
+        }
+
+        public async Task<string> PaidAsync()
+        {
+            var item = await Reservations.CreateAsync("ann", Request);
+            Assert.Equal(ReservationStatus.Confirmed, (await Reservations.PayAsync("ann", item.Code, Phone)).Status);
+            return item.Code;
+        }
+
+        public async Task<List<(int, RefundStatus)>> RefundsAsync()
+        {
+            await using var context = database.CreateContext();
+            return (await context.Refunds.ToListAsync()).Select(x => (x.AmountXaf, x.Status)).ToList();
         }
 
         public async Task<string> HoldWithPendingPaymentAsync()

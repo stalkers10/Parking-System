@@ -2,7 +2,7 @@ using Parking.Services.Models;
 
 namespace Parking.Services.Interfaces;
 
-// Methods throw BusinessRuleException when a rule (BR-01 to BR-05) refuses the request.
+// Methods throw BusinessRuleException when a rule (BR-01 to BR-05, BR-09) refuses the request.
 public interface IReservationService
 {
     // Holds a space for ReservationRules.PaymentHold. Call PayAsync next.
@@ -15,6 +15,10 @@ public interface IReservationService
     Task<PagedResult<ReservationItem>> ListAsync(string userId, ReservationListRequest request, CancellationToken cancellationToken = default);
     // Holds that are still running, so the driver can come back and pay.
     Task<IReadOnlyList<ReservationItem>> ListAwaitingPaymentAsync(string userId, CancellationToken cancellationToken = default);
+    // BR-09: what the driver gets back when cancelling now. Zero while the reservation is not paid.
+    Task<int> GetCancellationRefundAsync(string userId, string code, CancellationToken cancellationToken = default);
+    // Refused when the refund is no longer the expected amount, so that the driver always agrees to the real one.
+    Task<ReservationItem> CancelAsync(string userId, string code, int expectedRefundXaf, CancellationToken cancellationToken = default);
     // For the background worker: handles paid reservations and expires unpaid ones whose hold is over.
     Task SettleAllAsync(CancellationToken cancellationToken = default);
 }

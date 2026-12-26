@@ -12,11 +12,14 @@ using Parking.Services.Rules;
 namespace Parking.Services.Implementations;
 
 public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> factory, IPaymentService payments,
-    IRefundService refunds, INotificationService notifications, TimeProvider clock,
-    ILogger<ReservationService> logger) : IReservationService
+    IRefundService refunds, INotificationService notifications, RefundPolicy refundPolicy,
+    TimeProvider clock, ILogger<ReservationService> logger) : IReservationService
 {
     // No 0/O, 1/I/L: an agent types this code at the gate.
     private const string CodeCharacters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+    // A start so far away that the refund policy always returns the whole amount.
+    private static readonly DateTime FullRefundStart = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -89,6 +92,54 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<int> GetCancellationRefundAsync(string userId, string code, CancellationToken cancellationToken = default)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var reservation = await context.Reservations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Code == code && x.UserId == userId, cancellationToken)
+            ?? throw new KeyNotFoundException("Reservation not found.");
+        return CalculateRefund(reservation, Now);
+    }
+
+    public async Task<ReservationItem> CancelAsync(string userId, string code, int expectedRefundXaf,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        var keys = await context.Reservations.Where(x => x.Code == code && x.UserId == userId)
+            .Select(x => new { x.VehicleId, x.ParkingSpace.ParkingLevel.ParkingLotId })
+            .SingleOrDefaultAsync(cancellationToken) ?? throw new KeyNotFoundException("Reservation not found.");
+
+        Reservation reservation;
+        await using (var transaction = await context.Database.BeginTransactionAsync(cancellationToken))
+        {
+            await LockAsync(context, keys.VehicleId, keys.ParkingLotId, cancellationToken);
+            reservation = await context.Reservations.SingleAsync(x => x.Code == code, cancellationToken);
+            var now = Now;
+            if (reservation.Status is not (ReservationStatus.Confirmed or ReservationStatus.PendingPayment))
+                throw new BusinessRuleException("This reservation can no longer be cancelled.");
+            var refund = CalculateRefund(reservation, now);
+            if (refund != expectedRefundXaf)
+                throw new BusinessRuleException($"Your refund is now {refund:N0} XAF. Check it and cancel again if you agree.");
+
+            // An unpaid reservation keeps HoldUntilUtc: if a payment still arrives, SettlePaidAsync refunds it in full.
+            reservation.Status = ReservationStatus.Cancelled;
+            reservation.CancelledAtUtc = now;
+            AddNotification(context, reservation, refund > 0
+                ? $"Reservation {code} is cancelled. Your refund of {refund:N0} XAF is waiting for approval."
+                : $"Reservation {code} is cancelled.");
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        // From here on the reservation is cancelled. A failure below must not tell the driver otherwise.
+        await TryAsync(() => notifications.CancelReservationReminderAsync(userId, code, cancellationToken),
+            "End reminder could not be removed for", code);
+        if (reservation.HoldUntilUtc is null)
+            await TryAsync(() => RefundCancelledAsync(context, reservation, cancellationToken),
+                "Refund could not be requested, the next check tries again for", code);
+        return await GetRequiredAsync(userId, code, cancellationToken);
+    }
+
     public async Task<PagedResult<ReservationItem>> ListAsync(string userId, ReservationListRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -136,17 +187,17 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
                 p => p.ReservationReference == x.Code && p.Status == PaymentStatus.Succeeded))
             .Select(x => x.Code).ToListAsync(cancellationToken);
         foreach (var code in paid)
-        {
-            try
-            {
-                await SettlePaidAsync(code, cancellationToken);
-            }
-            // One reservation that fails must not stop the others. The next run tries it again.
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError(ex, "Paid reservation {Code} could not be settled", code);
-            }
-        }
+            await TryAsync(() => SettlePaidAsync(code, cancellationToken), "Payment could not be settled for", code);
+
+        // Cancelled by the driver, but the refund request was interrupted.
+        var unrefunded = await context.Reservations.AsNoTracking()
+            .Where(x => x.Status == ReservationStatus.Cancelled && x.CancelledAtUtc != null && x.HoldUntilUtc == null
+                && context.Payments.Any(p => p.ReservationReference == x.Code && p.Status == PaymentStatus.Succeeded
+                    && !context.Refunds.Any(r => r.PaymentId == p.Id)))
+            .ToListAsync(cancellationToken);
+        foreach (var reservation in unrefunded)
+            await TryAsync(() => RefundCancelledAsync(context, reservation, cancellationToken),
+                "Refund could not be requested for", reservation.Code);
 
         var now = Now;
         await context.Reservations
@@ -232,7 +283,9 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
             }
         }
 
-        if (reservation.Status == ReservationStatus.Confirmed) await ScheduleReminderAsync(reservation, cancellationToken);
+        if (reservation.Status == ReservationStatus.Confirmed)
+            await TryAsync(() => notifications.ScheduleReservationEndAsync(reservation.UserId, reservation.Code, reservation.EndUtc,
+                cancellationToken: cancellationToken), "End reminder could not be scheduled for", code);
         else await RefundInFullAsync(context, reservation, cancellationToken);
     }
 
@@ -261,25 +314,38 @@ public sealed class ReservationService(IDbContextFactory<ApplicationDbContext> f
     {
         var paymentId = await context.Payments.Where(x => x.ReservationReference == reservation.Code)
             .Select(x => x.Id).SingleAsync(cancellationToken);
-        // The driver did not cancel, so the late-cancellation reduction (BR-09) must not apply.
-        // A start far in the future makes the refund policy return the whole amount.
-        await refunds.RequestAsync(reservation.UserId, paymentId,
-            DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), cancellationToken);
+        // The driver never had a confirmed reservation, so the late-cancellation reduction (BR-09) must not apply.
+        await refunds.RequestAsync(reservation.UserId, paymentId, FullRefundStart, cancellationToken);
         reservation.HoldUntilUtc = null;
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task ScheduleReminderAsync(Reservation reservation, CancellationToken cancellationToken)
+    private async Task RefundCancelledAsync(ApplicationDbContext context, Reservation reservation, CancellationToken cancellationToken)
+    {
+        var paymentId = await context.Payments.Where(x => x.ReservationReference == reservation.Code)
+            .Select(x => x.Id).SingleAsync(cancellationToken);
+        // The driver agreed to the amount at the moment of cancelling, but the refund service calculates with its own,
+        // later time. So it gets a start that leads to the agreed amount, however late this runs.
+        var agreed = refundPolicy.Calculate(reservation.PriceXaf, reservation.StartUtc, reservation.CancelledAtUtc!.Value);
+        var start = agreed == reservation.PriceXaf ? FullRefundStart
+            : agreed == 0 ? reservation.CancelledAtUtc.Value
+            : Now.AddMinutes(refundPolicy.FullRefundMinutes / 2.0);
+        await refunds.RequestAsync(reservation.UserId, paymentId, start, cancellationToken);
+    }
+
+    private int CalculateRefund(Reservation reservation, DateTime now) => reservation.Status == ReservationStatus.Confirmed
+        ? refundPolicy.Calculate(reservation.PriceXaf, reservation.StartUtc, now) : 0;
+
+    // For steps that the background worker repeats, or that may be missed without harm.
+    private async Task TryAsync(Func<Task> action, string failure, string code)
     {
         try
         {
-            await notifications.ScheduleReservationEndAsync(reservation.UserId, reservation.Code, reservation.EndUtc,
-                cancellationToken: cancellationToken);
+            await action();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The reservation is already confirmed: a missing reminder must not look like a failed booking.
-            logger.LogError(ex, "End reminder for reservation {Code} could not be scheduled", reservation.Code);
+            logger.LogError(ex, "{Failure} reservation {Code}", failure, code);
         }
     }
 
