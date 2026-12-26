@@ -541,6 +541,8 @@
             Name = lot.Name,
             Address = lot.Address,
             City = lot.City,
+            Latitude = lot.Latitude,
+            Longitude = lot.Longitude,
             OpeningTime = lot.OpeningTime.ToString("HH:mm", CultureInfo.InvariantCulture),
             ClosingTime = lot.ClosingTime.ToString("HH:mm", CultureInfo.InvariantCulture),
             IsOpen24Hours = lot.IsOpen24Hours
@@ -561,9 +563,9 @@
         ErrorMessage = null;
         Message = null;
 
-        if (!TimeOnly.TryParseExact(
+        // Browsers send 08:00 as 08:00:00.
+        if (!TimeOnly.TryParse(
             LotForm.OpeningTime,
-            "HH:mm",
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out var openingTime))
@@ -572,9 +574,8 @@
             return;
         }
 
-        if (!TimeOnly.TryParseExact(
+        if (!TimeOnly.TryParse(
             LotForm.ClosingTime,
-            "HH:mm",
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out var closingTime))

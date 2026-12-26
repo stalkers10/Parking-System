@@ -34,7 +34,6 @@ public sealed class AvailabilityService(IDbContextFactory<ApplicationDbContext> 
         if (!string.IsNullOrEmpty(text)) lots = lots.Where(x => x.Name.Contains(text) || x.Address.Contains(text));
 
         var free = context.FreeSpaces(request.StartUtc, request.EndUtc, request.VehicleType, now);
-        var price = TemporaryPrice.Estimate(request.StartUtc, request.EndUtc);
         var results = lots.Select(x => new
         {
             Lot = x, FreeSpaces = free.Count(space => space.ParkingLevel.ParkingLotId == x.Id)
@@ -44,10 +43,26 @@ public sealed class AvailabilityService(IDbContextFactory<ApplicationDbContext> 
             ? results.OrderBy(x => x.Lot.Name)
             : results.OrderByDescending(x => x.FreeSpaces).ThenBy(x => x.Lot.Name);
 
-        return await sorted.ThenBy(x => x.Lot.Id)
+        var page = await sorted.ThenBy(x => x.Lot.Id)
             .Select(x => new ParkingSearchItem(x.Lot.Id, x.Lot.Name, x.Lot.Address, x.Lot.City,
-                x.Lot.OpeningTime, x.Lot.ClosingTime, x.Lot.IsOpen24Hours, x.FreeSpaces, price))
+                x.Lot.OpeningTime, x.Lot.ClosingTime, x.Lot.IsOpen24Hours, x.FreeSpaces, null))
             .ToPagedResultAsync(request.PageNumber, request.PageSize, cancellationToken);
+
+        var ids = page.Items.Select(x => x.Id).ToList();
+        var rules = await context.PricingRulesAsync(ids, request.StartUtc, cancellationToken);
+        var freeTypes = await free.Where(x => ids.Contains(x.ParkingLevel.ParkingLotId))
+            .Select(x => new { x.ParkingLevel.ParkingLotId, x.Type }).Distinct().ToListAsync(cancellationToken);
+        var types = ReservationRules.CompatibleSpaceTypes(request.VehicleType);
+        return page with
+        {
+            Items = page.Items.Select(item => item with
+            {
+                // The type that automatic assignment would choose.
+                EstimatedPriceXaf = rules.PriceFor(item.Id,
+                    types.FirstOrDefault(type => freeTypes.Any(x => x.ParkingLotId == item.Id && x.Type == type), types[0]),
+                    request.StartUtc, request.EndUtc)
+            }).ToList()
+        };
     }
 
     public async Task<int> CountFreeSpacesAsync(int parkingLotId, DateTime startUtc, DateTime endUtc,
@@ -92,8 +107,13 @@ public sealed class AvailabilityService(IDbContextFactory<ApplicationDbContext> 
             .ThenBy(x => x.SpaceNumber.Length).ThenBy(x => x.SpaceNumber)
             .Select(x => new MapSpace(x.Id, x.ParkingLevel.LevelNumber, x.ParkingLevel.Name, x.SpaceNumber, x.Type,
                 !types.Contains(x.Type) ? MapSpaceState.NotCompatible
-                    : free.Any(f => f.Id == x.Id) ? MapSpaceState.Free : MapSpaceState.Taken))
+                    : free.Any(f => f.Id == x.Id) ? MapSpaceState.Free : MapSpaceState.Taken, null))
             .ToListAsync(cancellationToken);
-        return new ParkingMap(lot.Name, lot.Address, lot.City, TemporaryPrice.Estimate(startUtc, endUtc), spaces);
+        var rules = await context.PricingRulesAsync([parkingLotId], startUtc, cancellationToken);
+        var bestType = types.FirstOrDefault(type => spaces.Any(x => x.Type == type && x.State == MapSpaceState.Free), types[0]);
+        return new ParkingMap(lot.Name, lot.Address, lot.City, PriceOf(bestType),
+            spaces.Select(x => x with { PriceXaf = PriceOf(x.Type) }).ToList());
+
+        long? PriceOf(ParkingSpaceType type) => rules.PriceFor(parkingLotId, type, startUtc, endUtc);
     }
 }

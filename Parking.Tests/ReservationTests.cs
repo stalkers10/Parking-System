@@ -85,6 +85,27 @@ public sealed class ReservationTests
         await app.Reservations.CreateAsync("ann", later);
     }
 
+    // BR-07: the driver pays the manager's price, and a car park without a price cannot be booked.
+    [Fact]
+    public async Task Create_Price_ComesFromTheRuleOfTheSpaceType()
+    {
+        await using var app = await App.CreateAsync();
+        await using var context = app.Database.CreateContext();
+        var general = await context.PricingRules.SingleAsync();
+        context.PricingRules.Add(new PricingRule
+        {
+            ParkingLotId = 1, SpaceType = ParkingSpaceType.Standard, HourlyRate = 300, EffectiveFrom = general.EffectiveFrom
+        });
+        await context.SaveChangesAsync();
+        Assert.Equal(600, (await app.Reservations.CreateAsync("ann", Request)).PriceXaf);
+
+        await context.PricingRules.ExecuteUpdateAsync(x => x.SetProperty(p => p.IsActive, false));
+        await RefusedAsync(app, "ben", Request with { VehicleId = 2 }, "no price");
+        await context.PricingRules.ExecuteUpdateAsync(x => x.SetProperty(p => p.IsActive, true)
+            .SetProperty(p => p.EffectiveFrom, Request.StartUtc.AddDays(1)));
+        await RefusedAsync(app, "ben", Request with { VehicleId = 2 }, "no price");
+    }
+
     [Fact]
     public async Task Pay_Successful_ConfirmsOnceAndNotifies()
     {
@@ -604,6 +625,10 @@ public sealed class ReservationTests
                 new ParkingSpace { Id = 1, ParkingLevel = level, SpaceNumber = "A1" },
                 new ParkingSpace { Id = 2, ParkingLevel = level, SpaceNumber = "A2" },
                 new ParkingSpace { Id = 3, ParkingLevel = level, SpaceNumber = "M1", Type = ParkingSpaceType.Motorcycle });
+            context.PricingRules.Add(new PricingRule
+            {
+                ParkingLot = level.ParkingLot, HourlyRate = 500, EffectiveFrom = ReservationTests.Now.AddYears(-1)
+            });
             await context.SaveChangesAsync();
 
             var app = new App(database);

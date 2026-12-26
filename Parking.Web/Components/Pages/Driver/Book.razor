@@ -110,10 +110,10 @@ else
                 <h2>Summary</h2>
                 <p>
                     @vehicles.First(x => x.Id == vehicleId).Plate,
-                    @(map.Spaces.FirstOrDefault(x => x.Id == spaceId) is { } chosen ? $"space {chosen.SpaceNumber} ({chosen.LevelName})" : "best free space")
+                    @(Chosen is { } chosen ? $"space {chosen.SpaceNumber} ({chosen.LevelName})" : "best free space")
                 </p>
-                <p><strong>@map.EstimatedPriceXaf.ToString("N0") XAF</strong></p>
-                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="ReserveAsync">Reserve and pay</button>
+                <p><strong>@(Price is long price ? $"{price:N0} XAF" : "This space has no price yet, so it cannot be reserved.")</strong></p>
+                <button type="button" class="btn btn-primary" disabled="@(busy || Price is null)" @onclick="ReserveAsync">Reserve and pay</button>
                 <p class="form-text mb-0">We keep the space for 10 minutes while you pay.</p>
             </section>
         }
@@ -136,6 +136,8 @@ else
     private IReadOnlyList<VehicleItem>? vehicles;
     private IReadOnlyList<ReservationItem> awaiting = [];
 
+    private MapSpace? Chosen => map?.Spaces.FirstOrDefault(x => x.Id == spaceId);
+    private long? Price => Chosen is null ? map?.EstimatedPriceXaf : Chosen.PriceXaf;
     private int FreeCount => map?.Spaces.Count(x => x.State == MapSpaceState.Free) ?? 0;
 
     protected override async Task OnInitializedAsync()

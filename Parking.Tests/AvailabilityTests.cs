@@ -117,6 +117,29 @@ public sealed class AvailabilityTests
         await Assert.ThrowsAsync<BusinessRuleException>(() => service.GetMapAsync(99, Ten, Noon, VehicleType.Car));
     }
 
+    // BR-07: the driver sees the price of the space they pick.
+    [Fact]
+    public async Task GetMap_Prices_FollowTheSpaceType()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var service = new AvailabilityService(database, TimeProvider.System);
+        Assert.Null((await service.GetMapAsync(1, Ten, Noon, VehicleType.Electric)).EstimatedPriceXaf);
+
+        await using var context = database.CreateContext();
+        context.PricingRules.AddRange(
+            new PricingRule { ParkingLotId = 1, HourlyRate = 500, EffectiveFrom = Ten.AddYears(-1) },
+            new PricingRule
+            {
+                ParkingLotId = 1, SpaceType = ParkingSpaceType.ElectricVehicle, HourlyRate = 900, EffectiveFrom = Ten.AddYears(-1)
+            });
+        await context.SaveChangesAsync();
+        var map = await service.GetMapAsync(1, Ten, Noon, VehicleType.Electric);
+
+        Assert.Equal(1800, map.EstimatedPriceXaf);
+        Assert.Equal(1800, map.Spaces.Single(x => x.SpaceNumber == "E1").PriceXaf);
+        Assert.Equal(1000, map.Spaces.Single(x => x.SpaceNumber == "A1").PriceXaf);
+    }
+
     // BR-02
     [Fact]
     public async Task FindFreeSpaces_ClosedOrUnknownCarPark_ReturnsNothing()

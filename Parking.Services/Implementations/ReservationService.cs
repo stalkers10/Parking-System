@@ -28,8 +28,6 @@ public sealed partial class ReservationService(IDbContextFactory<ApplicationDbCo
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ReservationRules.EnsureValidSlot(request.StartUtc, request.EndUtc, Now);
-        var price = TemporaryPrice.Estimate(request.StartUtc, request.EndUtc);
-        if (price > int.MaxValue) throw new BusinessRuleException("This stay is too long.");
 
         await using var context = await factory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -45,10 +43,17 @@ public sealed partial class ReservationService(IDbContextFactory<ApplicationDbCo
         if (await HasActiveReservationAsync(context, vehicle.Id, now, cancellationToken))
             throw new BusinessRuleException($"{vehicle.Plate} already has an active reservation.");
 
+        var spaceId = await ChooseSpaceAsync(context, request, vehicle.Type, now, cancellationToken);
+        var spaceType = await context.ParkingSpaces.Where(x => x.Id == spaceId).Select(x => x.Type).SingleAsync(cancellationToken);
+        var price = (await context.PricingRulesAsync([request.ParkingLotId], request.StartUtc, cancellationToken))
+            .PriceFor(request.ParkingLotId, spaceType, request.StartUtc, request.EndUtc)
+            ?? throw new BusinessRuleException("This car park has no price for this space yet. Choose another one.");
+        if (price > int.MaxValue) throw new BusinessRuleException("This stay is too long.");
+
         var reservation = new Reservation
         {
             Code = RandomNumberGenerator.GetString(CodeCharacters, 8), UserId = userId, VehicleId = vehicle.Id,
-            ParkingSpaceId = await ChooseSpaceAsync(context, request, vehicle.Type, now, cancellationToken),
+            ParkingSpaceId = spaceId,
             StartUtc = request.StartUtc, EndUtc = request.EndUtc, PriceXaf = (int)price,
             Status = ReservationStatus.PendingPayment, CreatedAtUtc = now, HoldUntilUtc = now + ReservationRules.PaymentHold
         };

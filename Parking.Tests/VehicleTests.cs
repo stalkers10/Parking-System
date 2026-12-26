@@ -53,6 +53,29 @@ public sealed class VehicleTests
         Assert.Empty(await service.ListAsync("one"));
     }
 
+    [Fact]
+    public async Task Delete_VehicleWithReservations_ExplainsWhy()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var service = new VehicleService(database);
+        await service.AddAsync("one", "LT123AB", VehicleType.Car);
+        var id = (await service.ListAsync("one"))[0].Id;
+        await using var context = database.CreateContext();
+        context.Reservations.Add(new Reservation
+        {
+            Code = "TEST-1", UserId = "one", VehicleId = id, StartUtc = DateTime.UtcNow, EndUtc = DateTime.UtcNow.AddHours(1),
+            ParkingSpace = new ParkingSpace
+            {
+                SpaceNumber = "A1", ParkingLevel = new ParkingLevel { Name = "Ground", ParkingLot = new ParkingLot { Name = "Alpha" } }
+            }
+        });
+        await context.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteAsync("one", id));
+        Assert.Contains("has reservations", error.Message);
+        Assert.Single(await service.ListAsync("one"));
+    }
+
     private static async Task<TestDbContextFactory> CreateDatabaseAsync()
     {
         var database = await TestDbContextFactory.CreateAsync();

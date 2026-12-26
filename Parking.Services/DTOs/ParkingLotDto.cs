@@ -10,6 +10,10 @@ public class ParkingLotDto
 
     public string City { get; set; } = string.Empty;
 
+    public decimal? Latitude { get; set; }
+
+    public decimal? Longitude { get; set; }
+
     public bool IsActive { get; set; }
 
     public bool IsOpen24Hours { get; set; }
