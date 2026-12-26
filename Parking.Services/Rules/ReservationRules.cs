@@ -15,13 +15,22 @@ public static class ReservationRules
         DateTime existingStart, DateTime existingEnd, DateTime requestedStart, DateTime requestedEnd) =>
         existingStart < requestedEnd && existingEnd > requestedStart;
 
+    /// <summary>How long a space is kept for a driver who has not paid yet.</summary>
+    public static readonly TimeSpan PaymentHold = TimeSpan.FromMinutes(10);
+
     /// <summary>
-    /// BR-01 for database queries: active reservations that take their space during the slot.
-    /// Same comparison as <see cref="Overlaps"/>, written so EF Core can translate it to SQL.
+    /// Reservations that count for BR-01 and BR-04: Confirmed, InProgress, and those waiting for payment
+    /// until their hold ends. The hold ends by the clock, so no background job is needed to free the space.
     /// </summary>
-    public static Expression<Func<Reservation, bool>> TakesSpaceDuring(DateTime startUtc, DateTime endUtc) =>
-        x => (x.Status == ReservationStatus.Confirmed || x.Status == ReservationStatus.InProgress)
-            && x.StartUtc < endUtc && x.EndUtc > startUtc;
+    public static Expression<Func<Reservation, bool>> IsActive(DateTime nowUtc) =>
+        x => x.Status == ReservationStatus.Confirmed || x.Status == ReservationStatus.InProgress
+            || (x.Status == ReservationStatus.PendingPayment && x.HoldUntilUtc > nowUtc);
+
+    /// <summary>
+    /// BR-01 for database queries. Same comparison as <see cref="Overlaps"/>, written so EF Core can translate it to SQL.
+    /// </summary>
+    public static Expression<Func<Reservation, bool>> OverlapsSlot(DateTime startUtc, DateTime endUtc) =>
+        x => x.StartUtc < endUtc && x.EndUtc > startUtc;
 
     /// <summary>
     /// BR-03: the space types a vehicle may use, best one first, so that automatic assignment

@@ -1,6 +1,6 @@
 namespace Parking.Data.Entities;
 
-public enum ReservationStatus { Confirmed, InProgress, Completed, Cancelled, Expired }
+public enum ReservationStatus { Confirmed, InProgress, Completed, Cancelled, Expired, PendingPayment }
 
 public class Reservation
 {
@@ -16,4 +16,8 @@ public class Reservation
     public ReservationStatus Status { get; set; }
     public int PriceXaf { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+
+    // Until when the space is kept while the driver pays. Cleared once a successful payment has been handled,
+    // so a value on an Expired reservation means it was never paid, not that the driver did not come.
+    public DateTime? HoldUntilUtc { get; set; }
 }

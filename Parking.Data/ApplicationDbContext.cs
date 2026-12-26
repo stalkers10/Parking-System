@@ -1,6 +1,7 @@
 
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Parking.Data.Entities;
 
 namespace Parking.Data;
@@ -124,9 +125,17 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         {
             entity.ToTable(table => table.HasCheckConstraint("CK_Reservations_EndAfterStart", "[EndUtc] > [StartUtc]"));
             entity.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            // Databases do not remember that a date is UTC, and services refuse dates that do not say so.
+            var utc = new ValueConverter<DateTime, DateTime>(x => x, x => DateTime.SpecifyKind(x, DateTimeKind.Utc));
+            entity.Property(x => x.StartUtc).HasConversion(utc);
+            entity.Property(x => x.EndUtc).HasConversion(utc);
+            entity.Property(x => x.CreatedAtUtc).HasConversion(utc);
+            entity.Property(x => x.HoldUntilUtc).HasConversion(utc);
             entity.Property(x => x.Status).IsConcurrencyToken();
             entity.HasIndex(x => x.Code).IsUnique();
             entity.HasIndex(x => new { x.ParkingSpaceId, x.StartUtc, x.EndUtc });
+            // Small index for the job that looks for payments of held reservations.
+            entity.HasIndex(x => x.HoldUntilUtc).HasFilter("[HoldUntilUtc] IS NOT NULL");
             // Reservations are history: a user, vehicle or space that has some cannot be deleted.
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
