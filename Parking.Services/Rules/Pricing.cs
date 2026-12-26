@@ -33,23 +33,28 @@ public static class Pricing
         }
     }
 
-    /// <summary>The rules in force at the arrival, for the given car parks.</summary>
+    /// <summary>BR-08: every started hour after the reserved end costs the hourly rate.</summary>
+    public static long CalculateOverstayFee(PricingRule rule, DateTime endUtc, DateTime exitUtc) => exitUtc <= endUtc ? 0
+        : (long)Math.Round((long)Math.Ceiling((exitUtc - endUtc).TotalHours) * rule.HourlyRate, MidpointRounding.AwayFromZero);
+
+    /// <summary>The rules in force at the given time, for the given car parks.</summary>
     internal static async Task<IReadOnlyList<PricingRule>> PricingRulesAsync(this ApplicationDbContext context,
-        IReadOnlyCollection<int> parkingLotIds, DateTime startUtc, CancellationToken cancellationToken) =>
+        IReadOnlyCollection<int> parkingLotIds, DateTime atUtc, CancellationToken cancellationToken) =>
         await context.PricingRules.AsNoTracking()
             .Where(x => parkingLotIds.Contains(x.ParkingLotId) && x.IsActive
-                && x.EffectiveFrom <= startUtc && (x.EffectiveTo == null || x.EffectiveTo >= startUtc))
+                && x.EffectiveFrom <= atUtc && (x.EffectiveTo == null || x.EffectiveTo >= atUtc))
             .ToListAsync(cancellationToken);
 
-    /// <summary>
-    /// A rule for the space type wins over the general rule of the car park.
-    /// Null when there is no price: such a space must not be booked.
-    /// </summary>
+    /// <summary>A rule for the space type wins over the general rule of the car park.</summary>
+    internal static PricingRule? RuleFor(this IEnumerable<PricingRule> rules, int parkingLotId, ParkingSpaceType spaceType) =>
+        rules.Where(x => x.ParkingLotId == parkingLotId && (x.SpaceType is null || x.SpaceType == spaceType))
+            .OrderBy(x => x.SpaceType is null).ThenByDescending(x => x.EffectiveFrom).FirstOrDefault();
+
+    /// <summary>Null when there is no price: such a space must not be booked.</summary>
     internal static long? PriceFor(this IEnumerable<PricingRule> rules, int parkingLotId, ParkingSpaceType spaceType,
         DateTime startUtc, DateTime endUtc)
     {
-        var rule = rules.Where(x => x.ParkingLotId == parkingLotId && (x.SpaceType is null || x.SpaceType == spaceType))
-            .OrderBy(x => x.SpaceType is null).ThenByDescending(x => x.EffectiveFrom).FirstOrDefault();
+        var rule = rules.RuleFor(parkingLotId, spaceType);
         return rule is not null && Calculate(rule, startUtc, endUtc) is > 0 and var price ? price : null;
     }
 

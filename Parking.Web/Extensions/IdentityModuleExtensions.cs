@@ -18,6 +18,7 @@ public static class IdentityModuleExtensions
     {
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
         services.AddScoped<IVehicleService, VehicleService>();
+        services.AddScoped<IAccessService, AccessService>();
 
         services.AddCascadingAuthenticationState();
         services.AddScoped<IdentityRedirectManager>();

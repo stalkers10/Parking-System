@@ -7,19 +7,13 @@ using Parking.Services.Interfaces;
 
 namespace Parking.Services.Services;
 
-public class PricingRuleService : IPricingRuleService
+public class PricingRuleService(IDbContextFactory<ApplicationDbContext> factory) : IPricingRuleService
 {
-    private readonly ApplicationDbContext _context;
-
-    public PricingRuleService(ApplicationDbContext context)
-    {
-        _context = context;
-    }
-
     public async Task<IReadOnlyList<PricingRuleDto>> GetByParkingLotAsync(
         int parkingLotId)
     {
-        return await _context.PricingRules
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.PricingRules
             .AsNoTracking()
             .Where(p => p.ParkingLotId == parkingLotId)
             .OrderByDescending(p => p.EffectiveFrom)
@@ -42,7 +36,8 @@ public class PricingRuleService : IPricingRuleService
 
     public async Task<PricingRuleDto?> GetByIdAsync(int id)
     {
-        return await _context.PricingRules
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.PricingRules
             .AsNoTracking()
             .Where(p => p.Id == id)
             .Select(p => new PricingRuleDto
@@ -65,19 +60,20 @@ public class PricingRuleService : IPricingRuleService
     public async Task<PricingRuleDto> CreateAsync(
         CreatePricingRuleRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var parkingLot = await _context.ParkingLots
+        var parkingLot = await context.ParkingLots
             .FirstOrDefaultAsync(p =>
                 p.Id == request.ParkingLotId && p.IsActive);
 
         if (parkingLot == null)
         {
             throw new InvalidOperationException(
-                "The selected parking lot does not exist or is inactive.");
+                "The selected car park does not exist or is inactive.");
         }
 
-        bool overlap = await _context.PricingRules.AnyAsync(p =>
+        bool overlap = await context.PricingRules.AnyAsync(p =>
             p.ParkingLotId == request.ParkingLotId &&
             p.SpaceType == request.SpaceType &&
             p.IsActive &&
@@ -105,8 +101,8 @@ public class PricingRuleService : IPricingRuleService
             IsActive = true
         };
 
-        _context.PricingRules.Add(rule);
-        await _context.SaveChangesAsync();
+        context.PricingRules.Add(rule);
+        await context.SaveChangesAsync();
 
         return await GetByIdAsync(rule.Id)
             ?? throw new InvalidOperationException(
@@ -117,25 +113,26 @@ public class PricingRuleService : IPricingRuleService
         int id,
         CreatePricingRuleRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var rule = await _context.PricingRules
+        var rule = await context.PricingRules
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (rule == null)
             return false;
 
-        var parkingLot = await _context.ParkingLots
+        var parkingLot = await context.ParkingLots
             .FirstOrDefaultAsync(p =>
                 p.Id == request.ParkingLotId && p.IsActive);
 
         if (parkingLot == null)
         {
             throw new InvalidOperationException(
-                "The selected parking lot does not exist or is inactive.");
+                "The selected car park does not exist or is inactive.");
         }
 
-        bool overlap = await _context.PricingRules.AnyAsync(p =>
+        bool overlap = await context.PricingRules.AnyAsync(p =>
             p.Id != id &&
             p.ParkingLotId == request.ParkingLotId &&
             p.SpaceType == request.SpaceType &&
@@ -160,14 +157,15 @@ public class PricingRuleService : IPricingRuleService
         rule.EffectiveFrom = request.EffectiveFrom;
         rule.EffectiveTo = request.EffectiveTo;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
 
     public async Task<bool> DeactivateAsync(int id)
     {
-        var rule = await _context.PricingRules
+        await using var context = await factory.CreateDbContextAsync();
+        var rule = await context.PricingRules
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (rule == null)
@@ -175,7 +173,7 @@ public class PricingRuleService : IPricingRuleService
 
         rule.IsActive = false;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
@@ -186,7 +184,7 @@ public class PricingRuleService : IPricingRuleService
         ArgumentNullException.ThrowIfNull(request);
 
         if (request.ParkingLotId <= 0)
-            throw new ArgumentException("A valid parking lot is required.");
+            throw new ArgumentException("A valid car park is required.");
 
         if (request.HourlyRate < 0 ||
             request.DailyRate < 0 ||

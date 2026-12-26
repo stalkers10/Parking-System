@@ -6,12 +6,14 @@
 @inject IUserAdministrationService UserAdministration
 @inject IRefundService RefundService
 @inject IPaymentService PaymentService
+@inject IParkingLotService ParkingLots
+@inject IAccessService Access
 @inject ILogger<AdminDashboard> Logger
 
 <PageTitle>Administrator dashboard</PageTitle>
 
 <div class="pk-page-header">
-    <div><h1>Administrator dashboard</h1><p class="pk-page-description">Money that waits for a decision, and accounts by role.</p></div>
+    <div><h1>Administrator dashboard</h1><p class="pk-page-description">Money that waits for a decision, today's activity, and accounts by role.</p></div>
 </div>
 
 @if (error)
@@ -45,6 +47,14 @@
 </section>
 
 <section class="pk-section">
+<h2>Parking</h2>
+<div class="pk-grid">
+    <StatCard Title="Reservations today" Value="@(reservationsToday?.ToString("N0") ?? "—")" Hint="Paid, arriving today" />
+    <StatCard Title="Car parks" Value="@(carParks?.ToString("N0") ?? "—")" Hint="Active" />
+</div>
+</section>
+
+<section class="pk-section">
 <div class="pk-section-heading"><h2>Accounts</h2><a href="admin/users">Manage users and staff</a></div>
 <div class="pk-grid">
     <StatCard Title="Drivers" Value="@Count(AppRoles.Driver)" Hint="Customer accounts" />
@@ -58,6 +68,8 @@
     private IReadOnlyDictionary<string, int>? counts;
     private int? refunds;
     private int? payments;
+    private int? reservationsToday;
+    private int? carParks;
     private bool error;
 
     protected override async Task OnInitializedAsync()
@@ -68,6 +80,8 @@
         {
             refunds = (await RefundService.ListForAdminAsync(userId, 1, 1, needsActionOnly: true)).TotalCount;
             payments = (await PaymentService.ListForReviewAsync(userId, 1, 1)).TotalCount;
+            reservationsToday = await Access.CountReservationsTodayAsync();
+            carParks = (await ParkingLots.GetAllAsync()).Count(x => x.IsActive);
             counts = await UserAdministration.CountByRoleAsync(userId);
         }
         catch (Exception ex)

@@ -1,8 +1,97 @@
 @page "/agent/entry"
 @attribute [Authorize(Roles = AppRoles.Agent)]
+@using System.ComponentModel.DataAnnotations
+@using Parking.Services.Exceptions
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject IAccessService Access
+@inject IJSRuntime JS
+@inject ILogger<Entry> Logger
 
 <PageTitle>Entry validation</PageTitle>
 
-<div class="pk-page-header"><h1>Entry validation</h1></div>
+<div class="pk-page-header">
+    <div><h1>Entry validation</h1><p class="pk-page-description">Check a reservation before you let the vehicle in.</p></div>
+</div>
 
-<PagePlaceholder Title="Entry validation" Owner="Member 1" Requirements="FR-18, BR-11" Branch="feature/agent-entry" Description="Enter a reservation code or licence plate; accept or refuse the entry." />
+<section class="pk-card pk-section">
+    <EditForm Model="form" OnValidSubmit="ValidateAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="entry">
+        <DataAnnotationsValidator />
+        <label class="form-label" for="entry-key">Reservation code or licence plate</label>
+        <InputText @ref="input" id="entry-key" class="form-control form-control-lg" autocomplete="off" autocapitalize="characters" aria-describedby="entry-key-hint entry-key-error" @bind-Value="form.CodeOrPlate" />
+        <div id="entry-key-hint" class="form-text">Spaces and hyphens are ignored.</div>
+        <ValidationMessage id="entry-key-error" For="() => form.CodeOrPlate" />
+        <button class="btn btn-primary mt-3" type="submit" disabled="@busy">@(busy ? "Checking..." : "Validate entry")</button>
+    </EditForm>
+</section>
+
+<div role="status">
+    @if (accepted is not null)
+    {
+        <div class="alert alert-success">
+            <h2>Entry accepted</h2>
+            <p class="fs-4 mb-2">@accepted.Plate: space <strong>@accepted.SpaceNumber</strong> (@accepted.Level)</p>
+            <p class="mb-0">@accepted.ParkingLot, reservation @accepted.Code. Entered on @accepted.EntryAtUtc.ToCameroonTime(), must leave by @accepted.EndUtc.ToCameroonTime().</p>
+        </div>
+    }
+    else if (refusal is not null)
+    {
+        <div class="alert alert-danger">
+            <h2>Entry refused: @checkedKey</h2>
+            <p class="mb-0">@refusal</p>
+        </div>
+    }
+    else if (failed)
+    {
+        <div class="alert alert-warning">The entry could not be checked. Please try again.</div>
+    }
+</div>
+
+@code {
+    private readonly EntryModel form = new();
+    private InputText? input;
+    private EntryItem? accepted;
+    private string? refusal;
+    private string? checkedKey;
+    private bool failed;
+    private bool busy;
+
+    private async Task ValidateAsync()
+    {
+        if (busy) return;
+        busy = true;
+        failed = false;
+        accepted = null;
+        refusal = null;
+        checkedKey = form.CodeOrPlate.Trim();
+        try
+        {
+            accepted = await Access.ValidateEntryAsync(form.CodeOrPlate);
+            // Ready for the next vehicle.
+            form.CodeOrPlate = "";
+        }
+        catch (BusinessRuleException ex)
+        {
+            refusal = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Entry validation failed");
+            failed = true;
+        }
+        finally
+        {
+            busy = false;
+        }
+        if (input?.Element is { } element) await element.FocusAsync();
+    }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    private sealed class EntryModel
+    {
+        [Required(ErrorMessage = "Enter a reservation code or a licence plate."), StringLength(30, ErrorMessage = "This is too long for a code or a plate.")]
+        public string CodeOrPlate { get; set; } = "";
+    }
+}

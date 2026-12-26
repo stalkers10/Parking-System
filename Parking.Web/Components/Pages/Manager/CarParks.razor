@@ -1,839 +1,415 @@
-
 @page "/manager/car-parks"
-
+@attribute [Authorize(Roles = AppRoles.Manager)]
 @using System.ComponentModel.DataAnnotations
-@using System.Globalization
 @using Parking.Services.DTOs
 @using Parking.Services.Interfaces
-
-@attribute [Authorize(Roles = AppRoles.Manager)]
-
+@using Parking.Web.Services
 @inject IParkingLotService LotService
 @inject IParkingLevelService LevelService
+@inject AlertService Alerts
+@inject IJSRuntime JS
+@inject ILogger<CarParks> Logger
 
-<PageTitle>Parking Lots Management</PageTitle>
+<PageTitle>Car parks</PageTitle>
 
-<div class="container-fluid py-4">
+<div class="pk-page-header">
+    <div><h1>Car parks</h1><p class="pk-page-description">Manage locations, opening hours and levels.</p></div>
+    <button class="btn btn-primary" type="button" disabled="@busy" @onclick="() => OpenLotForm(null)">Add a car park</button>
+</div>
 
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
-        <div>
-            <h2 class="fw-bold mb-1">Parking Lots</h2>
-            <p class="text-muted mb-0">Manage parking locations, operating hours and levels.</p>
-        </div>
-        <button class="btn btn-primary" @onclick="OpenCreateLotForm">
-            Add Parking Lot
-        </button>
-    </div>
-
-    @if (!string.IsNullOrWhiteSpace(Message))
-    {
-        <div class="alert alert-success alert-dismissible">
-            @Message
-            <button class="btn-close" @onclick="() => Message = null"></button>
-        </div>
-    }
-
-    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
-    {
-        <div class="alert alert-danger alert-dismissible">
-            @ErrorMessage
-            <button class="btn-close" @onclick="() => ErrorMessage = null"></button>
-        </div>
-    }
-
-    <div class="row g-3 mb-4">
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm">
-                <div class="card-body">
-                    <div class="text-muted small">Total parking lots</div>
-                    <h3 class="fw-bold">@Lots.Count</h3>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm">
-                <div class="card-body">
-                    <div class="text-muted small">Active parking lots</div>
-                    <h3 class="fw-bold text-success">@Lots.Count(x => x.IsActive)</h3>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm">
-                <div class="card-body">
-                    <div class="text-muted small">Inactive parking lots</div>
-                    <h3 class="fw-bold text-secondary">@Lots.Count(x => !x.IsActive)</h3>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="card border-0 shadow-sm mb-4">
-        <div class="card-body">
-
-            <div class="row g-3 align-items-center mb-3">
+@if (lotForm is not null)
+{
+    <section class="pk-card pk-section">
+        <h2>@(editingLot is null ? "Add a car park" : $"Edit {editingLot.Name}")</h2>
+        <EditForm Model="lotForm" OnValidSubmit="SaveLotAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="car-park">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
                 <div class="col-md-6">
-                    <h5 class="fw-bold mb-0">Parking locations</h5>
+                    <label class="form-label" for="lot-name">Name</label>
+                    <InputText @ref="formInput" id="lot-name" class="form-control" aria-describedby="lot-name-error" @bind-Value="lotForm.Name" />
+                    <ValidationMessage id="lot-name-error" For="() => lotForm.Name" />
                 </div>
                 <div class="col-md-6">
-                    <input class="form-control"
-                           placeholder="Search by name or city..."
-                           @bind="SearchTerm"
-                           @bind:event="oninput" />
+                    <label class="form-label" for="lot-city">City</label>
+                    <InputText id="lot-city" class="form-control" aria-describedby="lot-city-error" @bind-Value="lotForm.City" />
+                    <ValidationMessage id="lot-city-error" For="() => lotForm.City" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="lot-address">Address</label>
+                    <InputText id="lot-address" class="form-control" aria-describedby="lot-address-error" @bind-Value="lotForm.Address" />
+                    <ValidationMessage id="lot-address-error" For="() => lotForm.Address" />
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <InputCheckbox id="lot-24h" class="form-check-input" @bind-Value="lotForm.IsOpen24Hours" />
+                        <label class="form-check-label" for="lot-24h">Open 24 hours a day</label>
+                    </div>
+                </div>
+                @if (!lotForm.IsOpen24Hours)
+                {
+                    <div class="col-6">
+                        <label class="form-label" for="lot-opens">Opens at</label>
+                        <InputDate id="lot-opens" class="form-control" Type="InputDateType.Time" ParsingErrorMessage="Enter the opening time." aria-describedby="lot-opens-error" @bind-Value="lotForm.OpeningTime" />
+                        <ValidationMessage id="lot-opens-error" For="() => lotForm.OpeningTime" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" for="lot-closes">Closes at</label>
+                        <InputDate id="lot-closes" class="form-control" Type="InputDateType.Time" ParsingErrorMessage="Enter the closing time." aria-describedby="lot-hours-hint lot-closes-error" @bind-Value="lotForm.ClosingTime" />
+                        <ValidationMessage id="lot-closes-error" For="() => lotForm.ClosingTime" />
+                    </div>
+                    <div id="lot-hours-hint" class="col-12 form-text">A closing time before the opening time means the next day.</div>
+                }
+                <div class="col-6">
+                    <label class="form-label" for="lot-latitude">Latitude</label>
+                    <InputNumber id="lot-latitude" class="form-control" ParsingErrorMessage="Enter a number." aria-describedby="lot-coordinates-hint lot-latitude-error" @bind-Value="lotForm.Latitude" />
+                    <ValidationMessage id="lot-latitude-error" For="() => lotForm.Latitude" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="lot-longitude">Longitude</label>
+                    <InputNumber id="lot-longitude" class="form-control" ParsingErrorMessage="Enter a number." aria-describedby="lot-coordinates-hint lot-longitude-error" @bind-Value="lotForm.Longitude" />
+                    <ValidationMessage id="lot-longitude-error" For="() => lotForm.Longitude" />
+                </div>
+                <div id="lot-coordinates-hint" class="col-12 form-text">The coordinates are optional.</div>
+                <div class="col-12 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary" disabled="@busy">@(editingLot is null ? "Add car park" : "Save changes")</button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => lotForm = null">Cancel</button>
                 </div>
             </div>
+        </EditForm>
+    </section>
+}
 
-            @if (IsLoading)
-            {
-                <div class="text-center py-5">
-                    <div class="spinner-border text-primary"></div>
-                    <p class="text-muted mt-2">Loading parking lots...</p>
-                </div>
-            }
-            else if (!FilteredLots.Any())
-            {
-                <div class="text-center py-5">
-                    <h5 class="text-muted">No parking lots found</h5>
-                    <p class="text-muted">Create your first parking lot.</p>
-                </div>
-            }
-            else
-            {
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Name</th>
-                                <th>Location</th>
-                                <th>Opening hours</th>
-                                <th>Levels</th>
-                                <th>Status</th>
-                                <th class="text-end">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var lot in FilteredLots)
-                            {
-                                <tr @key="lot.Id">
-                                    <td>
-                                        <strong>@lot.Name</strong>
-                                        <div class="small text-muted">ID: @lot.Id</div>
-                                    </td>
-                                    <td>
-                                        @lot.City
-                                        <div class="small text-muted">@lot.Address</div>
-                                    </td>
-                                    <td>
-                                        @(lot.IsOpen24Hours
-                                            ? "24 hours"
-                                            : $"{lot.OpeningTime:HH:mm} - {lot.ClosingTime:HH:mm}")
-                                    </td>
-                                    <td>@lot.TotalLevels</td>
-                                    <td>
-                                        @if (lot.IsActive)
-                                        {
-                                            <span class="badge bg-success">Active</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge bg-secondary">Inactive</span>
-                                        }
-                                    </td>
-                                    <td class="text-end">
-                                        <div class="btn-group btn-group-sm">
-                                            <button class="btn btn-outline-primary"
-                                                    @onclick="() => SelectLotAsync(lot)">
-                                                Levels
-                                            </button>
-                                            <button class="btn btn-outline-secondary"
-                                                    @onclick="() => OpenEditLotForm(lot)">
-                                                Edit
-                                            </button>
-                                            @if (lot.IsActive)
-                                            {
-                                                <button class="btn btn-outline-danger"
-                                                        @onclick="() => ConfirmDeactivateLotId = lot.Id">
-                                                    Deactivate
-                                                </button>
-                                            }
-                                        </div>
-                                    </td>
-                                </tr>
-
-                                @if (ConfirmDeactivateLotId == lot.Id)
-                                {
-                                    <tr>
-                                        <td colspan="6">
-                                            <div class="alert alert-warning mb-0">
-                                                Deactivate <strong>@lot.Name</strong>?
-                                                <button class="btn btn-sm btn-danger ms-2"
-                                                        disabled="@IsSaving"
-                                                        @onclick="() => DeactivateLotAsync(lot.Id)">
-                                                    Confirm
-                                                </button>
-                                                <button class="btn btn-sm btn-secondary ms-1"
-                                                        @onclick="() => ConfirmDeactivateLotId = null">
-                                                    Cancel
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                }
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
-        </div>
-    </div>
-
-    @if (ShowLotForm)
-    {
-        <div class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white py-3">
-                <h5 class="fw-bold mb-0">
-                    @(EditingLotId.HasValue ? "Edit Parking Lot" : "Create Parking Lot")
-                </h5>
-            </div>
-
-            <div class="card-body">
-                <EditForm Model="LotForm" OnValidSubmit="SaveLotAsync">
-                    <DataAnnotationsValidator />
-                    <ValidationSummary class="text-danger" />
-
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Parking lot name *</label>
-                            <InputText class="form-control" @bind-Value="LotForm.Name" />
-                            <ValidationMessage For="@(() => LotForm.Name)" />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">City *</label>
-                            <InputText class="form-control" @bind-Value="LotForm.City" />
-                            <ValidationMessage For="@(() => LotForm.City)" />
-                        </div>
-
-                        <div class="col-12">
-                            <label class="form-label">Address *</label>
-                            <InputText class="form-control" @bind-Value="LotForm.Address" />
-                            <ValidationMessage For="@(() => LotForm.Address)" />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">Opening time</label>
-                            <input type="time"
-                                   class="form-control"
-                                   value="@LotForm.OpeningTime"
-                                   @onchange="OnOpeningTimeChanged" />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">Closing time</label>
-                            <input type="time"
-                                   class="form-control"
-                                   value="@LotForm.ClosingTime"
-                                   @onchange="OnClosingTimeChanged" />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">Latitude</label>
-                            <InputNumber class="form-control"
-                                         @bind-Value="LotForm.Latitude"
-                                         step="any" />
-                            <ValidationMessage For="@(() => LotForm.Latitude)" />
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">Longitude</label>
-                            <InputNumber class="form-control"
-                                         @bind-Value="LotForm.Longitude"
-                                         step="any" />
-                            <ValidationMessage For="@(() => LotForm.Longitude)" />
-                        </div>
-
-                        <div class="col-12">
-                            <div class="form-check">
-                                <InputCheckbox class="form-check-input"
-                                               @bind-Value="LotForm.IsOpen24Hours" />
-                                <label class="form-check-label">
-                                    This parking lot operates 24 hours a day
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="mt-4 d-flex gap-2">
-                        <button type="submit" class="btn btn-primary" disabled="@IsSaving">
-                            @(EditingLotId.HasValue ? "Save Changes" : "Create Parking Lot")
-                        </button>
-                        <button type="button"
-                                class="btn btn-outline-secondary"
-                                @onclick="CloseLotForm">
-                            Cancel
-                        </button>
-                    </div>
-                </EditForm>
+@if (selected is not null)
+{
+    <section class="pk-card pk-section">
+        <div class="pk-section-heading">
+            <h2 @ref="levelsHeading" tabindex="-1">Levels of @selected.Name</h2>
+            <div class="d-flex flex-wrap gap-2">
+                @if (selected.IsActive)
+                {
+                    <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="() => OpenLevelForm(null)">Add a level</button>
+                }
+                <button type="button" class="btn btn-outline-secondary" @onclick="CloseLevels">Close</button>
             </div>
         </div>
-    }
-
-    @if (SelectedLot is not null)
-    {
-        <div class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <div>
-                    <h5 class="fw-bold mb-1">Parking levels</h5>
-                    <p class="text-muted mb-0">
-                        Managing levels for <strong>@SelectedLot.Name</strong>
-                    </p>
-                </div>
-                <button class="btn btn-primary btn-sm"
-                        disabled="@(!SelectedLot.IsActive)"
-                        @onclick="OpenCreateLevelForm">
-                    Add Level
-                </button>
-            </div>
-
-            <div class="card-body">
-                @if (IsLoadingLevels)
-                {
-                    <div class="text-center py-4">
-                        <div class="spinner-border text-primary"></div>
-                        <p class="text-muted mt-2">Loading levels...</p>
-                    </div>
-                }
-                else if (!Levels.Any())
-                {
-                    <p class="text-center text-muted py-4">
-                        No levels have been created for this parking lot.
-                    </p>
-                }
-                else
-                {
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Level name</th>
-                                    <th>Level number</th>
-                                    <th>Total spaces</th>
-                                    <th>Status</th>
-                                    <th class="text-end">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var level in Levels)
-                                {
-                                    <tr @key="level.Id">
-                                        <td class="fw-semibold">@level.Name</td>
-                                        <td>@level.LevelNumber</td>
-                                        <td>@level.TotalSpaces</td>
-                                        <td>
-                                            @if (level.IsActive)
-                                            {
-                                                <span class="badge bg-success">Active</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="badge bg-secondary">Inactive</span>
-                                            }
-                                        </td>
-                                        <td class="text-end">
-                                            <div class="btn-group btn-group-sm">
-                                                <button class="btn btn-outline-secondary"
-                                                        @onclick="() => OpenEditLevelForm(level)">
-                                                    Edit
-                                                </button>
-                                                @if (level.IsActive)
-                                                {
-                                                    <button class="btn btn-outline-danger"
-                                                            @onclick="() => ConfirmDeactivateLevelId = level.Id">
-                                                        Deactivate
-                                                    </button>
-                                                }
-                                            </div>
-                                        </td>
-                                    </tr>
-
-                                    @if (ConfirmDeactivateLevelId == level.Id)
-                                    {
-                                        <tr>
-                                            <td colspan="5">
-                                                <div class="alert alert-warning mb-0">
-                                                    Deactivate <strong>@level.Name</strong>?
-                                                    <button class="btn btn-sm btn-danger ms-2"
-                                                            disabled="@IsSaving"
-                                                            @onclick="() => DeactivateLevelAsync(level.Id)">
-                                                        Confirm
-                                                    </button>
-                                                    <button class="btn btn-sm btn-secondary ms-1"
-                                                            @onclick="() => ConfirmDeactivateLevelId = null">
-                                                        Cancel
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    }
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                }
-            </div>
-        </div>
-
-        @if (ShowLevelForm)
+        @if (levelForm is not null)
         {
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="fw-bold mb-0">
-                        @(EditingLevelId.HasValue ? "Edit Parking Level" : "Create Parking Level")
-                    </h5>
+            <EditForm Model="levelForm" OnValidSubmit="SaveLevelAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="level" class="mb-4">
+                <DataAnnotationsValidator />
+                <div class="row g-3">
+                    <div class="col-8 col-md-6">
+                        <label class="form-label" for="level-name">Level name</label>
+                        <InputText @ref="formInput" id="level-name" class="form-control" placeholder="Ground floor" aria-describedby="level-name-error" @bind-Value="levelForm.Name" />
+                        <ValidationMessage id="level-name-error" For="() => levelForm.Name" />
+                    </div>
+                    <div class="col-4 col-md-6">
+                        <label class="form-label" for="level-number">Number</label>
+                        <InputNumber id="level-number" class="form-control" ParsingErrorMessage="Enter a number." aria-describedby="level-number-error" @bind-Value="levelForm.LevelNumber" />
+                        <ValidationMessage id="level-number-error" For="() => levelForm.LevelNumber" />
+                    </div>
+                    <div class="col-12 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary" disabled="@busy">@(editingLevelId is null ? "Add level" : "Save changes")</button>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => levelForm = null">Cancel</button>
+                    </div>
                 </div>
+            </EditForm>
+        }
+        @if (levels.Count == 0)
+        {
+            <div class="pk-empty"><strong>No levels yet</strong><p>Add a level, then create its spaces on the <a href="@SpacesLink">Spaces page</a>.</p></div>
+        }
+        else
+        {
+            <div class="pk-table-box">
+                <table class="table pk-table align-middle" role="table">
+                    <thead role="rowgroup"><tr role="row"><th role="columnheader">Level</th><th role="columnheader">Number</th><th role="columnheader">Spaces</th><th role="columnheader">Status</th><th role="columnheader">Actions</th></tr></thead>
+                    <tbody role="rowgroup">
+                        @foreach (var level in levels)
+                        {
+                            <tr role="row" @key="level.Id">
+                                <td role="cell" data-label="Level"><strong>@level.Name</strong></td>
+                                <td role="cell" data-label="Number">@level.LevelNumber</td>
+                                <td role="cell" data-label="Spaces"><a href="@SpacesLink" aria-label="@($"{level.TotalSpaces} spaces on {level.Name}")">@level.TotalSpaces</a></td>
+                                <td role="cell" data-label="Status">@ActiveBadge(level.IsActive)</td>
+                                <td role="cell" data-label="Actions">
+                                    @if (selected.IsActive && level.IsActive)
+                                    {
+                                        <div class="pk-row-actions">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Edit {level.Name}")" @onclick="() => OpenLevelForm(level)">Edit</button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Deactivate {level.Name}")" @onclick="() => deactivatingLevel = level">Deactivate</button>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
 
-                <div class="card-body">
-                    <EditForm Model="LevelForm" OnValidSubmit="SaveLevelAsync">
-                        <DataAnnotationsValidator />
-                        <ValidationSummary class="text-danger" />
-
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label class="form-label">Level name *</label>
-                                <InputText class="form-control" @bind-Value="LevelForm.Name" />
-                                <ValidationMessage For="@(() => LevelForm.Name)" />
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Level number *</label>
-                                <InputNumber class="form-control"
-                                             @bind-Value="LevelForm.LevelNumber" />
-                                <ValidationMessage For="@(() => LevelForm.LevelNumber)" />
-                            </div>
-                        </div>
-
-                        <div class="mt-4 d-flex gap-2">
-                            <button type="submit" class="btn btn-primary" disabled="@IsSaving">
-                                @(EditingLevelId.HasValue ? "Save Changes" : "Create Level")
-                            </button>
-                            <button type="button"
-                                    class="btn btn-outline-secondary"
-                                    @onclick="CloseLevelForm">
-                                Cancel
-                            </button>
-                        </div>
-                    </EditForm>
-                </div>
+<section class="pk-card pk-section">
+    <h2>All car parks</h2>
+    @if (lots is null)
+    {
+        <p class="muted">@(failed ? "The car parks could not be loaded. Reload the page to try again." : "Loading car parks...")</p>
+    }
+    else if (lots.Count == 0)
+    {
+        <div class="pk-empty"><strong>No car parks yet</strong><p>Add your first car park to start.</p></div>
+    }
+    else
+    {
+        <SearchBox Placeholder="Search by name, city or address" SearchRequested="text => search = text" />
+        @if (!Filtered.Any())
+        {
+            <div class="pk-empty mt-3"><strong>Nothing matches your search</strong></div>
+        }
+        else
+        {
+            <div class="pk-table-box mt-3">
+                <table class="table pk-table align-middle" role="table">
+                    <thead role="rowgroup"><tr role="row"><th role="columnheader">Name</th><th role="columnheader">Location</th><th role="columnheader">Opening hours</th><th role="columnheader">Levels</th><th role="columnheader">Status</th><th role="columnheader">Actions</th></tr></thead>
+                    <tbody role="rowgroup">
+                        @foreach (var lot in Filtered)
+                        {
+                            <tr role="row" @key="lot.Id">
+                                <td role="cell" data-label="Name"><strong>@lot.Name</strong></td>
+                                <td role="cell" data-label="Location"><div>@lot.City<small>@lot.Address</small></div></td>
+                                <td role="cell" data-label="Open" class="text-nowrap">@(lot.IsOpen24Hours ? "24 hours" : $"{lot.OpeningTime:HH:mm} to {lot.ClosingTime:HH:mm}")</td>
+                                <td role="cell" data-label="Levels">@lot.TotalLevels</td>
+                                <td role="cell" data-label="Status">@ActiveBadge(lot.IsActive)</td>
+                                <td role="cell" data-label="Actions"><div class="pk-row-actions">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Levels of {lot.Name}")" @onclick="() => SelectAsync(lot)">Levels</button>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Edit {lot.Name}")" @onclick="() => OpenLotForm(lot)">Edit</button>
+                                    @if (lot.IsActive)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Deactivate {lot.Name}")" @onclick="() => deactivatingLot = lot">Deactivate</button>
+                                    }
+                                </div></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
             </div>
         }
     }
-</div>
+</section>
+
+<ConfirmDialog Visible="@(deactivatingLot is not null)" Title="Deactivate car park"
+               Message="@($"Close {deactivatingLot?.Name} for new reservations? Existing reservations stay valid. You cannot activate it again.")"
+               ConfirmText="Deactivate" Danger="true" Responded="DeactivateLotAsync" />
+<ConfirmDialog Visible="@(deactivatingLevel is not null)" Title="Deactivate level"
+               Message="@($"Close {deactivatingLevel?.Name} for new reservations? Existing reservations stay valid. You cannot activate it again.")"
+               ConfirmText="Deactivate" Danger="true" Responded="DeactivateLevelAsync" />
 
 @code {
-    private List<ParkingLotDto> Lots = new();
-    private List<ParkingLevelDto> Levels = new();
+    private IReadOnlyList<ParkingLotDto>? lots;
+    private IReadOnlyList<ParkingLevelDto> levels = [];
+    private ParkingLotDto? selected;
+    private ParkingLotDto? editingLot;
+    private int? editingLevelId;
+    private LotModel? lotForm;
+    private LevelModel? levelForm;
+    private ParkingLotDto? deactivatingLot;
+    private ParkingLevelDto? deactivatingLevel;
+    private string search = "";
+    private bool failed;
+    private bool busy;
+    private bool focusForm;
+    private bool focusLevels;
+    private InputText? formInput;
+    private ElementReference levelsHeading;
 
-    private ParkingLotDto? SelectedLot;
+    private string SpacesLink => $"manager/spaces?carPark={selected?.Id}";
 
-    private LotFormModel LotForm = new();
-    private LevelFormModel LevelForm = new();
+    private IEnumerable<ParkingLotDto> Filtered => (lots ?? []).Where(x =>
+        $"{x.Name}\n{x.City}\n{x.Address}".Contains(search, StringComparison.OrdinalIgnoreCase));
 
-    private string SearchTerm = string.Empty;
-    private string? Message;
-    private string? ErrorMessage;
-
-    private bool IsLoading;
-    private bool IsLoadingLevels;
-    private bool IsSaving;
-
-    private bool ShowLotForm;
-    private bool ShowLevelForm;
-
-    private int? EditingLotId;
-    private int? EditingLevelId;
-
-    private int? ConfirmDeactivateLotId;
-    private int? ConfirmDeactivateLevelId;
-
-    private IEnumerable<ParkingLotDto> FilteredLots =>
-        Lots.Where(x =>
-            string.IsNullOrWhiteSpace(SearchTerm) ||
-            x.Name.Contains(SearchTerm, StringComparison.OrdinalIgnoreCase) ||
-            x.City.Contains(SearchTerm, StringComparison.OrdinalIgnoreCase));
+    private RenderFragment ActiveBadge(bool active) =>
+        @<span class="pk-badge @(active ? "pk-badge--success" : "pk-badge--neutral")">@(active ? "Active" : "Inactive")</span>;
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadLotsAsync();
-    }
-
-    private void OnOpeningTimeChanged(ChangeEventArgs e)
-    {
-        LotForm.OpeningTime = e.Value?.ToString() ?? string.Empty;
-    }
-
-    private void OnClosingTimeChanged(ChangeEventArgs e)
-    {
-        LotForm.ClosingTime = e.Value?.ToString() ?? string.Empty;
-    }
-
-    private async Task LoadLotsAsync()
-    {
-        IsLoading = true;
-        ErrorMessage = null;
-
         try
         {
-            Lots = (await LotService.GetAllAsync()).ToList();
-
-            if (SelectedLot is not null)
-            {
-                SelectedLot = Lots.FirstOrDefault(x => x.Id == SelectedLot.Id);
-
-                if (SelectedLot is not null)
-                    await LoadLevelsAsync(SelectedLot.Id);
-                else
-                    Levels.Clear();
-            }
+            lots = await LotService.GetAllAsync();
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Unable to load parking lots: {ex.Message}";
-        }
-        finally
-        {
-            IsLoading = false;
+            Logger.LogError(ex, "Loading car parks failed");
+            failed = true;
         }
     }
 
-    private async Task LoadLevelsAsync(int parkingLotId)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        IsLoadingLevels = true;
-
-        try
+        // The form and the levels open above the list and can be off-screen on a phone.
+        if (focusForm && formInput?.Element is { } input)
         {
-            Levels = (await LevelService.GetByParkingLotAsync(parkingLotId)).ToList();
+            focusForm = false;
+            await input.FocusAsync();
         }
-        catch (Exception ex)
+        if (focusLevels)
         {
-            ErrorMessage = $"Unable to load parking levels: {ex.Message}";
-        }
-        finally
-        {
-            IsLoadingLevels = false;
+            focusLevels = false;
+            await levelsHeading.FocusAsync();
         }
     }
 
-    private void OpenCreateLotForm()
-    {
-        EditingLotId = null;
-        LotForm = new LotFormModel();
-        ShowLotForm = true;
-        ErrorMessage = null;
-    }
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
 
-    private void OpenEditLotForm(ParkingLotDto lot)
+    private void OpenLotForm(ParkingLotDto? lot)
     {
-        EditingLotId = lot.Id;
-
-        LotForm = new LotFormModel
+        CloseLevels();
+        editingLot = lot;
+        lotForm = lot is null ? new() : new()
         {
-            Name = lot.Name,
-            Address = lot.Address,
-            City = lot.City,
-            Latitude = lot.Latitude,
-            Longitude = lot.Longitude,
-            OpeningTime = lot.OpeningTime.ToString("HH:mm", CultureInfo.InvariantCulture),
-            ClosingTime = lot.ClosingTime.ToString("HH:mm", CultureInfo.InvariantCulture),
-            IsOpen24Hours = lot.IsOpen24Hours
+            Name = lot.Name, City = lot.City, Address = lot.Address, Latitude = lot.Latitude, Longitude = lot.Longitude,
+            OpeningTime = lot.OpeningTime, ClosingTime = lot.ClosingTime, IsOpen24Hours = lot.IsOpen24Hours
         };
-
-        ShowLotForm = true;
-        ErrorMessage = null;
+        focusForm = true;
     }
 
-    private void CloseLotForm()
+    private Task SaveLotAsync() => RunAsync(async () =>
     {
-        ShowLotForm = false;
-        EditingLotId = null;
-    }
-
-    private async Task SaveLotAsync()
-    {
-        ErrorMessage = null;
-        Message = null;
-
-        // Browsers send 08:00 as 08:00:00.
-        if (!TimeOnly.TryParse(
-            LotForm.OpeningTime,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out var openingTime))
-        {
-            ErrorMessage = "Please enter a valid opening time.";
-            return;
-        }
-
-        if (!TimeOnly.TryParse(
-            LotForm.ClosingTime,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out var closingTime))
-        {
-            ErrorMessage = "Please enter a valid closing time.";
-            return;
-        }
-
+        var form = lotForm!;
         var request = new CreateParkingLotRequest
         {
-            Name = LotForm.Name.Trim(),
-            Address = LotForm.Address.Trim(),
-            City = LotForm.City.Trim(),
-            Latitude = LotForm.Latitude,
-            Longitude = LotForm.Longitude,
-            OpeningTime = openingTime,
-            ClosingTime = closingTime,
-            IsOpen24Hours = LotForm.IsOpen24Hours
+            Name = form.Name.Trim(), City = form.City.Trim(), Address = form.Address.Trim(),
+            Latitude = form.Latitude, Longitude = form.Longitude,
+            OpeningTime = form.OpeningTime, ClosingTime = form.ClosingTime, IsOpen24Hours = form.IsOpen24Hours
         };
+        if (editingLot is null) await LotService.CreateAsync(request);
+        else Found(await LotService.UpdateAsync(editingLot.Id, request));
+        lotForm = null;
+        return "Car park saved.";
+    });
 
-        IsSaving = true;
-
-        try
+    private Task DeactivateLotAsync(bool confirmed)
+    {
+        var lot = deactivatingLot;
+        deactivatingLot = null;
+        return !confirmed || lot is null ? Task.CompletedTask : RunAsync(async () =>
         {
-            if (EditingLotId.HasValue)
-            {
-                var success = await LotService.UpdateAsync(EditingLotId.Value, request);
-
-                if (!success)
-                {
-                    ErrorMessage = "The parking lot could not be updated.";
-                    return;
-                }
-
-                Message = "Parking lot updated successfully.";
-            }
-            else
-            {
-                await LotService.CreateAsync(request);
-                Message = "Parking lot created successfully.";
-            }
-
-            ShowLotForm = false;
-            EditingLotId = null;
-
-            await LoadLotsAsync();
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Unable to save parking lot: {ex.Message}";
-        }
-        finally
-        {
-            IsSaving = false;
-        }
+            Found(await LotService.DeactivateAsync(lot.Id));
+            return $"{lot.Name} deactivated.";
+        });
     }
 
-    private async Task DeactivateLotAsync(int id)
+    private Task SelectAsync(ParkingLotDto lot) => RunAsync(() =>
     {
-        ErrorMessage = null;
-        Message = null;
-        IsSaving = true;
+        lotForm = null;
+        levelForm = null;
+        levels = [];
+        selected = lot;
+        focusLevels = true;
+        return Task.FromResult<string?>(null);
+    });
 
-        try
-        {
-            var success = await LotService.DeactivateAsync(id);
-
-            if (!success)
-            {
-                ErrorMessage = "The parking lot could not be deactivated.";
-                return;
-            }
-
-            if (SelectedLot?.Id == id)
-            {
-                SelectedLot = null;
-                Levels.Clear();
-                ShowLevelForm = false;
-            }
-
-            ConfirmDeactivateLotId = null;
-            Message = "Parking lot deactivated successfully.";
-
-            await LoadLotsAsync();
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Unable to deactivate parking lot: {ex.Message}";
-        }
-        finally
-        {
-            IsSaving = false;
-        }
+    private void CloseLevels()
+    {
+        selected = null;
+        levelForm = null;
     }
 
-    private async Task SelectLotAsync(ParkingLotDto lot)
+    private void OpenLevelForm(ParkingLevelDto? level)
     {
-        SelectedLot = lot;
-        ShowLevelForm = false;
-        ConfirmDeactivateLevelId = null;
-
-        await LoadLevelsAsync(lot.Id);
+        editingLevelId = level?.Id;
+        levelForm = level is null
+            ? new() { LevelNumber = levels.Count == 0 ? 0 : levels.Max(x => x.LevelNumber) + 1 }
+            : new() { Name = level.Name, LevelNumber = level.LevelNumber };
+        focusForm = true;
     }
 
-    private void OpenCreateLevelForm()
+    private Task SaveLevelAsync() => RunAsync(async () =>
     {
-        if (SelectedLot is null)
-            return;
-
-        EditingLevelId = null;
-        LevelForm = new LevelFormModel();
-        ShowLevelForm = true;
-        ErrorMessage = null;
-    }
-
-    private void OpenEditLevelForm(ParkingLevelDto level)
-    {
-        EditingLevelId = level.Id;
-
-        LevelForm = new LevelFormModel
+        var request = new CreateParkingLevelRequest
         {
-            Name = level.Name,
-            LevelNumber = level.LevelNumber
+            ParkingLotId = selected!.Id, Name = levelForm!.Name.Trim(), LevelNumber = levelForm.LevelNumber
         };
+        if (editingLevelId is int id) Found(await LevelService.UpdateAsync(id, request));
+        else await LevelService.CreateAsync(request);
+        levelForm = null;
+        return "Level saved.";
+    });
 
-        ShowLevelForm = true;
-        ErrorMessage = null;
-    }
-
-    private void CloseLevelForm()
+    private Task DeactivateLevelAsync(bool confirmed)
     {
-        ShowLevelForm = false;
-        EditingLevelId = null;
-    }
-
-    private async Task SaveLevelAsync()
-    {
-        if (SelectedLot is null)
+        var level = deactivatingLevel;
+        deactivatingLevel = null;
+        return !confirmed || level is null ? Task.CompletedTask : RunAsync(async () =>
         {
-            ErrorMessage = "Select a parking lot first.";
-            return;
-        }
+            Found(await LevelService.DeactivateAsync(level.Id));
+            return $"{level.Name} deactivated.";
+        });
+    }
 
-        ErrorMessage = null;
-        Message = null;
-        IsSaving = true;
+    private static void Found(bool found)
+    {
+        if (!found) throw new InvalidOperationException("It no longer exists. Reload the page.");
+    }
 
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        if (busy) return;
+        busy = true;
         try
         {
-            var request = new CreateParkingLevelRequest
+            if (await action() is { } message) Alerts.Show(AlertKind.Success, message);
+            lots = await LotService.GetAllAsync();
+            if (selected is not null)
             {
-                ParkingLotId = SelectedLot.Id,
-                Name = LevelForm.Name.Trim(),
-                LevelNumber = LevelForm.LevelNumber
-            };
-
-            if (EditingLevelId.HasValue)
-            {
-                var success = await LevelService.UpdateAsync(EditingLevelId.Value, request);
-
-                if (!success)
-                {
-                    ErrorMessage = "The parking level could not be updated.";
-                    return;
-                }
-
-                Message = "Parking level updated successfully.";
+                levels = await LevelService.GetByParkingLotAsync(selected.Id);
+                selected = lots.FirstOrDefault(x => x.Id == selected.Id);
             }
-            else
-            {
-                await LevelService.CreateAsync(request);
-                Message = "Parking level created successfully.";
-            }
-
-            ShowLevelForm = false;
-            EditingLevelId = null;
-
-            await LoadLevelsAsync(SelectedLot.Id);
-            await LoadLotsAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Alerts.Show(AlertKind.Danger, ex.Message);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Unable to save parking level: {ex.Message}";
+            Logger.LogError(ex, "Car park action failed");
+            Alerts.Show(AlertKind.Danger, "The action could not be completed. Please try again.");
         }
         finally
         {
-            IsSaving = false;
+            busy = false;
         }
     }
 
-    private async Task DeactivateLevelAsync(int id)
+    private sealed class LotModel
     {
-        ErrorMessage = null;
-        Message = null;
-        IsSaving = true;
+        [Required(ErrorMessage = "Enter the name."), StringLength(150, ErrorMessage = "The name is too long.")]
+        public string Name { get; set; } = "";
 
-        try
-        {
-            var success = await LevelService.DeactivateAsync(id);
+        [Required(ErrorMessage = "Enter the city."), StringLength(100, ErrorMessage = "The city is too long.")]
+        public string City { get; set; } = "";
 
-            if (!success)
-            {
-                ErrorMessage = "The parking level could not be deactivated.";
-                return;
-            }
+        [Required(ErrorMessage = "Enter the address."), StringLength(250, ErrorMessage = "The address is too long.")]
+        public string Address { get; set; } = "";
 
-            ConfirmDeactivateLevelId = null;
-            Message = "Parking level deactivated successfully.";
-
-            if (SelectedLot is not null)
-            {
-                await LoadLevelsAsync(SelectedLot.Id);
-                await LoadLotsAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Unable to deactivate parking level: {ex.Message}";
-        }
-        finally
-        {
-            IsSaving = false;
-        }
-    }
-
-    private sealed class LotFormModel
-    {
-        [Required(ErrorMessage = "Parking lot name is required.")]
-        [StringLength(150)]
-        public string Name { get; set; } = string.Empty;
-
-        [Required(ErrorMessage = "Address is required.")]
-        [StringLength(250)]
-        public string Address { get; set; } = string.Empty;
-
-        [Required(ErrorMessage = "City is required.")]
-        [StringLength(100)]
-        public string City { get; set; } = string.Empty;
-
-        [Range(typeof(decimal), "-90", "90")]
+        [Range(-90, 90, ErrorMessage = "Enter a value from -90 to 90.")]
         public decimal? Latitude { get; set; }
 
-        [Range(typeof(decimal), "-180", "180")]
+        [Range(-180, 180, ErrorMessage = "Enter a value from -180 to 180.")]
         public decimal? Longitude { get; set; }
 
-        public string OpeningTime { get; set; } = "08:00";
-        public string ClosingTime { get; set; } = "22:00";
+        public TimeOnly OpeningTime { get; set; } = new(8, 0);
+
+        public TimeOnly ClosingTime { get; set; } = new(22, 0);
 
         public bool IsOpen24Hours { get; set; }
     }
 
-    private sealed class LevelFormModel
+    private sealed class LevelModel
     {
-        [Required(ErrorMessage = "Level name is required.")]
-        [StringLength(50)]
-        public string Name { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Enter the level name."), StringLength(50, ErrorMessage = "The level name is too long.")]
+        public string Name { get; set; } = "";
 
-        [Range(0, 100)]
+        [Range(0, 100, ErrorMessage = "Enter a number from 0 to 100.")]
         public int LevelNumber { get; set; }
     }
 }
