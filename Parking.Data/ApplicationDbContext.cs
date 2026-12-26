@@ -21,6 +21,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
     public DbSet<PricingRule> PricingRules => Set<PricingRule>();
 
+    public DbSet<Reservation> Reservations => Set<Reservation>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -117,5 +119,21 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         builder.Entity<ParkingSpace>()
             .HasIndex(s => new { s.ParkingLevelId, s.SpaceNumber })
             .IsUnique();
+
+        builder.Entity<Reservation>(entity =>
+        {
+            entity.ToTable(table => table.HasCheckConstraint("CK_Reservations_EndAfterStart", "[EndUtc] > [StartUtc]"));
+            entity.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.Status).IsConcurrencyToken();
+            entity.HasIndex(x => x.Code).IsUnique();
+            entity.HasIndex(x => new { x.ParkingSpaceId, x.StartUtc, x.EndUtc });
+            // Reservations are history: a user, vehicle or space that has some cannot be deleted.
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Vehicle).WithMany().HasForeignKey(x => x.VehicleId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.ParkingSpace).WithMany().HasForeignKey(x => x.ParkingSpaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }

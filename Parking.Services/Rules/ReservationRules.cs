@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+using Parking.Data.Entities;
 using Parking.Services.Extensions;
 
 namespace Parking.Services.Rules;
@@ -11,6 +13,27 @@ public static class ReservationRules
     public static bool Overlaps(
         DateTime existingStart, DateTime existingEnd, DateTime requestedStart, DateTime requestedEnd) =>
         existingStart < requestedEnd && existingEnd > requestedStart;
+
+    /// <summary>
+    /// BR-01 for database queries: active reservations that take their space during the slot.
+    /// Same comparison as <see cref="Overlaps"/>, written so EF Core can translate it to SQL.
+    /// </summary>
+    public static Expression<Func<Reservation, bool>> TakesSpaceDuring(DateTime startUtc, DateTime endUtc) =>
+        x => (x.Status == ReservationStatus.Confirmed || x.Status == ReservationStatus.InProgress)
+            && x.StartUtc < endUtc && x.EndUtc > startUtc;
+
+    /// <summary>
+    /// BR-03: the space types a vehicle may use, best one first, so that automatic assignment
+    /// keeps standard spaces for vehicles that have no other choice.
+    /// </summary>
+    public static IReadOnlyList<ParkingSpaceType> CompatibleSpaceTypes(VehicleType vehicleType) => vehicleType switch
+    {
+        VehicleType.Car => [ParkingSpaceType.Standard],
+        VehicleType.Motorbike => [ParkingSpaceType.Motorcycle],
+        VehicleType.Electric => [ParkingSpaceType.ElectricVehicle, ParkingSpaceType.Standard],
+        VehicleType.DisabledAccess => [ParkingSpaceType.Accessible, ParkingSpaceType.Standard],
+        _ => throw new ArgumentOutOfRangeException(nameof(vehicleType))
+    };
 
     /// <summary>
     /// BR-02: true when the slot ends after it starts and the car park stays open for all of it.
