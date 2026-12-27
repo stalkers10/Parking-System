@@ -3,23 +3,21 @@ using Microsoft.EntityFrameworkCore;
 using Parking.Data;
 using Parking.Data.Entities;
 using Parking.Services.DTOs;
+using Parking.Services.Exceptions;
+using Parking.Services.Extensions;
 using Parking.Services.Interfaces;
+using Parking.Services.Models;
+using Parking.Services.Rules;
 
 namespace Parking.Services.Services;
 
-public class ParkingSpaceService : IParkingSpaceService
+public class ParkingSpaceService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider clock) : IParkingSpaceService
 {
-    private readonly ApplicationDbContext _context;
-
-    public ParkingSpaceService(ApplicationDbContext context)
-    {
-        _context = context;
-    }
-
     public async Task<IReadOnlyList<ParkingSpaceDto>> GetByLevelAsync(
         int parkingLevelId)
     {
-        return await _context.ParkingSpaces
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingSpaces
             .AsNoTracking()
             .Where(s => s.ParkingLevelId == parkingLevelId)
             .OrderBy(s => s.SpaceNumber)
@@ -37,9 +35,49 @@ public class ParkingSpaceService : IParkingSpaceService
             .ToListAsync();
     }
 
+    // FR-07, FR-26
+    public async Task<PagedResult<ParkingSpaceDto>> ListAsync(SpaceListRequest request)
+    {
+        await using var context = await factory.CreateDbContextAsync();
+        var now = clock.GetUtcNow().UtcDateTime;
+        var spaces = context.ParkingSpaces.AsNoTracking()
+            .Where(s => s.ParkingLevel.ParkingLotId == request.ParkingLotId && s.IsActive != request.Removed);
+        if (request.ParkingLevelId is int levelId) spaces = spaces.Where(s => s.ParkingLevelId == levelId);
+        if (request.Type is { } type) spaces = spaces.Where(s => s.Type == type);
+        var search = request.Search?.Trim();
+        if (!string.IsNullOrEmpty(search)) spaces = spaces.Where(s => s.SpaceNumber.Contains(search));
+
+        // Bookings do not change the stored status, so a booked space only counts as reserved here.
+        var items = spaces.Select(s => new
+        {
+            Space = s,
+            Status = s.Status == ParkingSpaceStatus.Available && context.Reservations.Any(r => r.ParkingSpaceId == s.Id
+                    && r.Status == ReservationStatus.Confirmed && r.StartUtc <= now && r.EndUtc > now)
+                ? ParkingSpaceStatus.Reserved : s.Status
+        });
+        if (request.Status is { } status) items = items.Where(x => x.Status == status);
+
+        // Shorter numbers first, so that A2 comes before A10.
+        return await items.OrderBy(x => x.Space.ParkingLevel.LevelNumber).ThenBy(x => x.Space.ParkingLevelId)
+            .ThenBy(x => x.Space.SpaceNumber.Length).ThenBy(x => x.Space.SpaceNumber)
+            .Select(x => new ParkingSpaceDto
+            {
+                Id = x.Space.Id,
+                ParkingLevelId = x.Space.ParkingLevelId,
+                LevelName = x.Space.ParkingLevel.Name,
+                ParkingLotName = x.Space.ParkingLevel.ParkingLot.Name,
+                SpaceNumber = x.Space.SpaceNumber,
+                Type = x.Space.Type,
+                Status = x.Status,
+                IsActive = x.Space.IsActive
+            })
+            .ToPagedResultAsync(request.PageNumber, request.PageSize);
+    }
+
     public async Task<ParkingSpaceDto?> GetByIdAsync(int id)
     {
-        return await _context.ParkingSpaces
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingSpaces
             .AsNoTracking()
             .Where(s => s.Id == id)
             .Select(s => new ParkingSpaceDto
@@ -59,9 +97,10 @@ public class ParkingSpaceService : IParkingSpaceService
     public async Task<ParkingSpaceDto> CreateAsync(
         CreateParkingSpaceRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var level = await _context.ParkingLevels
+        var level = await context.ParkingLevels
             .FirstOrDefaultAsync(l =>
                 l.Id == request.ParkingLevelId && l.IsActive);
 
@@ -73,7 +112,7 @@ public class ParkingSpaceService : IParkingSpaceService
 
         string number = request.SpaceNumber.Trim();
 
-        bool duplicate = await _context.ParkingSpaces.AnyAsync(s =>
+        bool duplicate = await context.ParkingSpaces.AnyAsync(s =>
             s.ParkingLevelId == request.ParkingLevelId &&
             s.SpaceNumber == number);
 
@@ -92,8 +131,8 @@ public class ParkingSpaceService : IParkingSpaceService
             IsActive = true
         };
 
-        _context.ParkingSpaces.Add(space);
-        await _context.SaveChangesAsync();
+        context.ParkingSpaces.Add(space);
+        await context.SaveChangesAsync();
 
         return await GetByIdAsync(space.Id)
             ?? throw new InvalidOperationException(
@@ -104,15 +143,16 @@ public class ParkingSpaceService : IParkingSpaceService
         int id,
         CreateParkingSpaceRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var space = await _context.ParkingSpaces
+        var space = await context.ParkingSpaces
             .FirstOrDefaultAsync(s => s.Id == id);
 
         if (space == null)
             return false;
 
-        var level = await _context.ParkingLevels
+        var level = await context.ParkingLevels
             .FirstOrDefaultAsync(l =>
                 l.Id == request.ParkingLevelId && l.IsActive);
 
@@ -124,7 +164,7 @@ public class ParkingSpaceService : IParkingSpaceService
 
         string number = request.SpaceNumber.Trim();
 
-        bool duplicate = await _context.ParkingSpaces.AnyAsync(s =>
+        bool duplicate = await context.ParkingSpaces.AnyAsync(s =>
             s.Id != id &&
             s.ParkingLevelId == request.ParkingLevelId &&
             s.SpaceNumber == number);
@@ -135,33 +175,55 @@ public class ParkingSpaceService : IParkingSpaceService
                 "This space number already exists on this level.");
         }
 
+        // The driver chose this type and place.
+        if (space.ParkingLevelId != request.ParkingLevelId || space.Type != request.Type)
+            await EnsureNotInUseAsync(context, space);
+
         space.ParkingLevelId = request.ParkingLevelId;
         space.SpaceNumber = number;
         space.Type = request.Type;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
+
+        return true;
+    }
+
+    public async Task<bool> SetOutOfServiceAsync(int id, bool outOfService)
+    {
+        await using var context = await factory.CreateDbContextAsync();
+        var space = await context.ParkingSpaces.FirstOrDefaultAsync(s => s.Id == id);
+        if (space == null)
+            return false;
+
+        if (outOfService)
+        {
+            await EnsureNotInUseAsync(context, space);
+            space.Status = ParkingSpaceStatus.OutOfService;
+        }
+        else if (space.Status == ParkingSpaceStatus.OutOfService)
+        {
+            space.Status = ParkingSpaceStatus.Available;
+        }
+
+        await context.SaveChangesAsync();
 
         return true;
     }
 
     public async Task<bool> DeactivateAsync(int id)
     {
-        var space = await _context.ParkingSpaces
+        await using var context = await factory.CreateDbContextAsync();
+        var space = await context.ParkingSpaces
             .FirstOrDefaultAsync(s => s.Id == id);
 
         if (space == null)
             return false;
 
-        if (space.Status == ParkingSpaceStatus.Occupied ||
-            space.Status == ParkingSpaceStatus.Reserved)
-        {
-            throw new InvalidOperationException(
-                "An occupied or reserved space cannot be deactivated.");
-        }
+        await EnsureNotInUseAsync(context, space);
 
         space.IsActive = false;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
@@ -171,6 +233,7 @@ public class ParkingSpaceService : IParkingSpaceService
         int numberOfSpaces,
         string prefix)
     {
+        await using var context = await factory.CreateDbContextAsync();
         if (numberOfSpaces < 1 || numberOfSpaces > 500)
         {
             throw new ArgumentException(
@@ -186,7 +249,7 @@ public class ParkingSpaceService : IParkingSpaceService
             throw new ArgumentException(
                 "The prefix cannot exceed 20 characters.");
 
-        var level = await _context.ParkingLevels
+        var level = await context.ParkingLevels
             .FirstOrDefaultAsync(l =>
                 l.Id == parkingLevelId && l.IsActive);
 
@@ -196,7 +259,7 @@ public class ParkingSpaceService : IParkingSpaceService
                 "The selected parking level does not exist or is inactive.");
         }
 
-        var existingNumbers = await _context.ParkingSpaces
+        var existingNumbers = await context.ParkingSpaces
             .Where(s => s.ParkingLevelId == parkingLevelId)
             .Select(s => s.SpaceNumber)
             .ToListAsync();
@@ -228,12 +291,12 @@ public class ParkingSpaceService : IParkingSpaceService
         }
 
         await using var transaction =
-            await _context.Database.BeginTransactionAsync();
+            await context.Database.BeginTransactionAsync();
 
         try
         {
-            _context.ParkingSpaces.AddRange(spaces);
-            await _context.SaveChangesAsync();
+            context.ParkingSpaces.AddRange(spaces);
+            await context.SaveChangesAsync();
             await transaction.CommitAsync();
         }
         catch
@@ -243,6 +306,18 @@ public class ParkingSpaceService : IParkingSpaceService
         }
 
         return spaces.Count;
+    }
+
+    private async Task EnsureNotInUseAsync(ApplicationDbContext context, ParkingSpace space)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (space.Status == ParkingSpaceStatus.Occupied
+            || await context.Reservations.Where(ReservationRules.IsActive(now)).AnyAsync(r => r.ParkingSpaceId == space.Id
+                && (r.EndUtc > now || r.Status == ReservationStatus.InProgress)))
+        {
+            throw new BusinessRuleException(
+                $"Space {space.SpaceNumber} is occupied or has upcoming reservations. Try again once they are over.");
+        }
     }
 
     private static void ValidateRequest(

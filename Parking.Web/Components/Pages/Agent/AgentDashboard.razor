@@ -1,13 +1,45 @@
 @page "/agent"
 @attribute [Authorize(Roles = AppRoles.Agent)]
+@using Parking.Services.Interfaces
+@inject IAccessService Access
+@inject ILogger<AgentDashboard> Logger
 
 <PageTitle>Agent dashboard</PageTitle>
 
-<div class="pk-page-header"><h1>Agent dashboard</h1></div>
-
-<div class="pk-grid mb-4">
-    <StatCard Title="Expected arrivals" Value="—" Hint="Today" />
-    <StatCard Title="Vehicles inside" Value="—" Hint="Right now" />
+<div class="pk-page-header">
+    <div><h1>Agent dashboard</h1><p class="pk-page-description">Check vehicles in and out.</p></div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" href="agent/entry">Validate entry</a>
+        <a class="btn btn-outline-primary" href="agent/exit">Validate exit</a>
+    </div>
 </div>
 
-<PagePlaceholder Title="Dashboard content" Owner="Member 1" Requirements="FR-20" Branch="feature/agent-lists" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />
+@if (error)
+{
+    <div class="alert alert-danger" role="alert">The dashboard could not be loaded. Reload the page to try again.</div>
+}
+
+<div class="pk-grid">
+    <StatCard Title="Expected arrivals" Value="@(arrivals?.ToString("N0") ?? "—")" Hint="Today" Href="agent/arrivals" />
+    <StatCard Title="Vehicles inside" Value="@(inside?.ToString("N0") ?? "—")" Hint="Right now" Href="agent/inside" />
+</div>
+
+@code {
+    private int? arrivals;
+    private int? inside;
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            arrivals = (await Access.ListArrivalsAsync(null, 1, 1)).TotalCount;
+            inside = (await Access.ListInsideAsync(null, 1, 1)).TotalCount;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading the dashboard failed");
+            error = true;
+        }
+    }
+}

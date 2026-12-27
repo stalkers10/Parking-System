@@ -17,15 +17,15 @@
     <p class="muted">Successful payments by completion date (UTC). Paid refunds are subtracted from the payment they belong to.</p>
     <EditForm Model="filters" OnValidSubmit="ApplyAsync">
         <div class="row g-3 align-items-end">
-            <div class="col-sm-4">
+            <div class="col-6 col-sm-4">
                 <label class="form-label" for="report-from">From</label>
                 <InputDate id="report-from" class="form-control" aria-describedby="report-date-error" @bind-Value="filters.From" />
             </div>
-            <div class="col-sm-4">
+            <div class="col-6 col-sm-4">
                 <label class="form-label" for="report-through">Through</label>
                 <InputDate id="report-through" class="form-control" aria-describedby="report-date-error" @bind-Value="filters.Through" />
             </div>
-            <div class="col-sm-4">
+            <div class="col-6 col-sm-4">
                 <button class="btn btn-primary" type="submit" disabled="@busy">Apply dates</button>
             </div>
         </div>

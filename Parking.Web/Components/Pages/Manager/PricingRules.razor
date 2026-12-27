@@ -1,8 +1,316 @@
 @page "/manager/pricing"
 @attribute [Authorize(Roles = AppRoles.Manager)]
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using Parking.Data.Entities
+@using Parking.Services.DTOs
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Web.Services
+@inject IParkingLotService LotService
+@inject IPricingRuleService PricingService
+@inject AlertService Alerts
+@inject TimeProvider Clock
+@inject IJSRuntime JS
+@inject ILogger<PricingRules> Logger
 
 <PageTitle>Pricing rules</PageTitle>
 
-<div class="pk-page-header"><h1>Pricing rules</h1></div>
+<div class="pk-page-header">
+    <div><h1>Pricing rules</h1><p class="pk-page-description">Set the prices of each car park. Drivers cannot book a space without a price.</p></div>
+    @if (lots?.Count > 0)
+    {
+        <button class="btn btn-primary" type="button" disabled="@busy" @onclick="() => OpenForm(null)">Add a price</button>
+    }
+</div>
 
-<PagePlaceholder Title="Pricing rules" Owner="Member 2" Requirements="FR-08" Branch="feature/pricing-rules" Description="Hourly, daily, night rate and maximum daily price per car park and space type." />
+@if (form is not null)
+{
+    <section class="pk-card pk-section">
+        <h2>@(editing is null ? "Add a price" : "Edit price")</h2>
+        <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="pricing-rule">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label" for="price-type">Space type</label>
+                    <InputSelect id="price-type" class="form-select" aria-describedby="price-type-hint" @bind-Value="form.SpaceType">
+                        <option value="">All types</option>
+                        @foreach (var type in Enum.GetValues<ParkingSpaceType>())
+                        {
+                            <option value="@type">@type.Label()</option>
+                        }
+                    </InputSelect>
+                    <div id="price-type-hint" class="form-text">A price for one type is used instead of the price for all types.</div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <label class="form-label" for="price-hourly">Per hour (XAF)</label>
+                    <InputNumber @ref="hourlyInput" id="price-hourly" class="form-control" inputmode="numeric" ParsingErrorMessage="Enter a number." aria-describedby="price-hourly-error" @bind-Value="form.Hourly" />
+                    <ValidationMessage id="price-hourly-error" For="() => form.Hourly" />
+                </div>
+                <div class="col-6 col-lg-3">
+                    <label class="form-label" for="price-night">Night hour (XAF)</label>
+                    <InputNumber id="price-night" class="form-control" inputmode="numeric" ParsingErrorMessage="Enter a number." aria-describedby="price-hint price-night-error" @bind-Value="form.Night" />
+                    <ValidationMessage id="price-night-error" For="() => form.Night" />
+                </div>
+                <div class="col-6 col-lg-3">
+                    <label class="form-label" for="price-daily">Per day (XAF)</label>
+                    <InputNumber id="price-daily" class="form-control" inputmode="numeric" ParsingErrorMessage="Enter a number." aria-describedby="price-hint price-daily-error" @bind-Value="form.Daily" />
+                    <ValidationMessage id="price-daily-error" For="() => form.Daily" />
+                </div>
+                <div class="col-6 col-lg-3">
+                    <label class="form-label" for="price-maximum">Daily limit (XAF)</label>
+                    <InputNumber id="price-maximum" class="form-control" inputmode="numeric" ParsingErrorMessage="Enter a number." aria-describedby="price-hint price-maximum-error" @bind-Value="form.Maximum" />
+                    <ValidationMessage id="price-maximum-error" For="() => form.Maximum" />
+                </div>
+                <div id="price-hint" class="col-12 form-text">Only the price per hour is required. Night hours start from 22:00 to 06:00. 24 hours never cost more than the price per day or the daily limit.</div>
+                <div class="col-6">
+                    <label class="form-label" for="price-from">First day</label>
+                    <InputDate id="price-from" class="form-control" ParsingErrorMessage="Enter a date." aria-describedby="price-from-error" @bind-Value="form.From" />
+                    <ValidationMessage id="price-from-error" For="() => form.From" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="price-through">Last day (optional)</label>
+                    <InputDate id="price-through" class="form-control" ParsingErrorMessage="Enter a date." aria-describedby="price-through-error" @bind-Value="form.Through" />
+                    <ValidationMessage id="price-through-error" For="() => form.Through" />
+                </div>
+                <div class="col-12 d-flex gap-2">
+                    <button class="btn btn-primary" type="submit" disabled="@busy">@(editing is null ? "Add price" : "Save changes")</button>
+                    <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => form = null">Cancel</button>
+                </div>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@if (lots is null)
+{
+    <p class="muted">@(failed ? "The prices could not be loaded. Reload the page to try again." : "Loading prices...")</p>
+}
+else if (lots.Count == 0)
+{
+    <div class="pk-empty"><strong>No active car park</strong><p>Prices belong to a car park. <a href="manager/car-parks">Add a car park</a></p></div>
+}
+else
+{
+    <section class="pk-card pk-section">
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label" for="price-lot">Car park</label>
+                <select id="price-lot" class="form-select" value="@lotId" disabled="@busy" @onchange="ChangeLotAsync">
+                    @foreach (var lot in lots)
+                    {
+                        <option value="@lot.Id">@lot.Name</option>
+                    }
+                </select>
+            </div>
+        </div>
+        @if (rules.Count == 0)
+        {
+            <div class="pk-empty"><strong>No prices yet</strong><p>Drivers cannot book this car park until you add a price.</p></div>
+        }
+        else
+        {
+            <div class="pk-table-box">
+                <table class="table pk-table align-middle" role="table">
+                    <thead role="rowgroup"><tr role="row"><th role="columnheader">Space type</th><th role="columnheader" class="pk-num">Hour</th><th role="columnheader" class="pk-num">Night hour</th><th role="columnheader" class="pk-num">Day</th><th role="columnheader" class="pk-num">Daily limit</th><th role="columnheader">Valid</th><th role="columnheader">Status</th><th role="columnheader">Actions</th></tr></thead>
+                    <tbody role="rowgroup">
+                        @foreach (var rule in rules)
+                        {
+                            var (label, css) = Status(rule);
+                            <tr role="row" @key="rule.Id">
+                                <td role="cell" data-label="Space type"><strong>@TypeName(rule)</strong></td>
+                                <td role="cell" data-label="Hour" class="pk-num">@Amount(rule.HourlyRate)</td>
+                                <td role="cell" data-label="Night hour" class="pk-num">@Amount(rule.NightRate)</td>
+                                <td role="cell" data-label="Day" class="pk-num">@Amount(rule.DailyRate)</td>
+                                <td role="cell" data-label="Daily limit" class="pk-num">@Amount(rule.MaximumDailyPrice)</td>
+                                <td role="cell" data-label="Valid"><div>From @Day(rule.EffectiveFrom)@if (rule.EffectiveTo is { } last)
+                                {
+                                    <br /><text>to @Day(last)</text>
+                                }</div></td>
+                                <td role="cell" data-label="Status"><span class="pk-badge @css">@label</span></td>
+                                <td role="cell" data-label="Actions">
+                                    @if (rule.IsActive)
+                                    {
+                                        <div class="pk-row-actions">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Edit the price for {TypeName(rule)}")" @onclick="() => OpenForm(rule)">Edit</button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Remove the price for {TypeName(rule)}")" @onclick="() => removing = rule">Remove</button>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+<ConfirmDialog Visible="@(removing is not null)" Title="Remove price"
+               Message="@($"Remove the price for {(removing is null ? "" : TypeName(removing))}? Existing reservations keep their price. Spaces without any price cannot be booked.")"
+               ConfirmText="Remove price" Danger="true" Responded="RemoveAsync" />
+
+@code {
+    private IReadOnlyList<ParkingLotDto>? lots;
+    private IReadOnlyList<PricingRuleDto> rules = [];
+    private int lotId;
+    private PriceModel? form;
+    private PricingRuleDto? editing;
+    private PricingRuleDto? removing;
+    private bool failed;
+    private bool busy;
+    private bool focusForm;
+    private InputNumber<decimal?>? hourlyInput;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var active = (await LotService.GetAllAsync()).Where(x => x.IsActive).ToList();
+            if (active.Count > 0)
+            {
+                lotId = active[0].Id;
+                rules = await PricingService.GetByParkingLotAsync(lotId);
+            }
+            lots = active;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading prices failed");
+            failed = true;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The form sits above the list and can be off-screen on a phone.
+        if (!focusForm || hourlyInput?.Element is not { } input) return;
+        focusForm = false;
+        await input.FocusAsync();
+    }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    private Task ChangeLotAsync(ChangeEventArgs change) => RunAsync(() =>
+    {
+        lotId = int.Parse(change.Value!.ToString()!);
+        form = null;
+        return Task.FromResult<string?>(null);
+    });
+
+    private void OpenForm(PricingRuleDto? rule)
+    {
+        editing = rule;
+        form = rule is null ? new() { From = ToDay(Clock.GetUtcNow().UtcDateTime) } : new()
+        {
+            SpaceType = rule.SpaceType, Hourly = rule.HourlyRate, Night = NotSet(rule.NightRate), Daily = NotSet(rule.DailyRate),
+            Maximum = NotSet(rule.MaximumDailyPrice), From = ToDay(rule.EffectiveFrom),
+            Through = rule.EffectiveTo is { } last ? ToDay(last) : null
+        };
+        focusForm = true;
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        var request = new CreatePricingRuleRequest
+        {
+            ParkingLotId = lotId, SpaceType = form!.SpaceType, HourlyRate = form.Hourly!.Value, NightRate = form.Night ?? 0,
+            DailyRate = form.Daily ?? 0, MaximumDailyPrice = form.Maximum,
+            // A date that was not changed keeps its time of day.
+            EffectiveFrom = editing is not null && ToDay(editing.EffectiveFrom) == form.From
+                ? editing.EffectiveFrom : StartOf(form.From!.Value),
+            // The last day counts until midnight.
+            EffectiveTo = form.Through is not { } through ? null
+                : editing?.EffectiveTo is { } last && ToDay(last) == through ? last : StartOf(through.AddDays(1)).AddTicks(-1)
+        };
+        if (editing is null) await PricingService.CreateAsync(request);
+        else Found(await PricingService.UpdateAsync(editing.Id, request));
+        form = null;
+        return "Price saved.";
+    });
+
+    private Task RemoveAsync(bool confirmed)
+    {
+        var rule = removing;
+        removing = null;
+        return !confirmed || rule is null ? Task.CompletedTask : RunAsync(async () =>
+        {
+            Found(await PricingService.DeactivateAsync(rule.Id));
+            if (editing?.Id == rule.Id) form = null;
+            return "Price removed.";
+        });
+    }
+
+    private static void Found(bool found)
+    {
+        if (!found) throw new InvalidOperationException("This price no longer exists. Reload the page.");
+    }
+
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            if (await action() is { } message) Alerts.Show(AlertKind.Success, message);
+            rules = await PricingService.GetByParkingLotAsync(lotId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Alerts.Show(AlertKind.Danger, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Pricing action failed");
+            Alerts.Show(AlertKind.Danger, "The action could not be completed. Please try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private (string Label, string Css) Status(PricingRuleDto rule)
+    {
+        var now = Clock.GetUtcNow().UtcDateTime;
+        return !rule.IsActive ? ("Removed", "pk-badge--neutral")
+            : rule.EffectiveTo < now ? ("Ended", "pk-badge--neutral")
+            : rule.EffectiveFrom > now ? ("Planned", "pk-badge--info")
+            : ("In use", "pk-badge--success");
+    }
+
+    private static string TypeName(PricingRuleDto rule) => rule.SpaceType?.Label() ?? "All types";
+    private static decimal? NotSet(decimal? amount) => amount > 0 ? amount : null;
+    private static string Amount(decimal? amount) => amount > 0 ? $"{amount:N0} XAF" : "Not set";
+    private static DateOnly ToDay(DateTime utc) => DateOnly.FromDateTime(utc.ToCameroonDateTime());
+    private static DateTime StartOf(DateOnly day) => day.ToDateTime(TimeOnly.MinValue).FromCameroonToUtc();
+    private static string Day(DateTime utc) => ToDay(utc).ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+
+    private sealed class PriceModel : IValidatableObject
+    {
+        public ParkingSpaceType? SpaceType { get; set; }
+
+        [Required(ErrorMessage = "Enter the price per hour."), Range(1, 1000000, ErrorMessage = "Enter an amount from 1 to 1,000,000.")]
+        public decimal? Hourly { get; set; }
+
+        [Range(0, 1000000, ErrorMessage = "Enter an amount up to 1,000,000.")]
+        public decimal? Night { get; set; }
+
+        [Range(0, 1000000, ErrorMessage = "Enter an amount up to 1,000,000.")]
+        public decimal? Daily { get; set; }
+
+        [Range(0, 10000000, ErrorMessage = "Enter an amount up to 10,000,000.")]
+        public decimal? Maximum { get; set; }
+
+        [Required(ErrorMessage = "Enter the first day.")]
+        public DateOnly? From { get; set; }
+
+        public DateOnly? Through { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext context)
+        {
+            if (Through < From) yield return new("The last day must not be before the first day.", [nameof(Through)]);
+            if (Through == DateOnly.MaxValue) yield return new("Enter an earlier date.", [nameof(Through)]);
+        }
+    }
+}

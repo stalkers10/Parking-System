@@ -1,8 +1,416 @@
 @page "/manager/spaces"
 @attribute [Authorize(Roles = AppRoles.Manager)]
+@using System.ComponentModel.DataAnnotations
+@using Parking.Data.Entities
+@using Parking.Services.DTOs
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@using Parking.Web.Services
+@inject IParkingLotService LotService
+@inject IParkingLevelService LevelService
+@inject IParkingSpaceService SpaceService
+@inject AlertService Alerts
+@inject IJSRuntime JS
+@inject ILogger<Spaces> Logger
 
 <PageTitle>Spaces</PageTitle>
 
-<div class="pk-page-header"><h1>Spaces</h1></div>
+<div class="pk-page-header">
+    <div><h1>Spaces</h1><p class="pk-page-description">Manage the spaces of each car park and level.</p></div>
+    @if (ActiveLevels.Any())
+    {
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary" type="button" disabled="@busy" @onclick="() => OpenForm(null)">Add a space</button>
+            <button class="btn btn-outline-primary" type="button" disabled="@busy" @onclick="OpenGenerator">Generate spaces</button>
+        </div>
+    }
+</div>
 
-<PagePlaceholder Title="Spaces" Owner="Member 2" Requirements="FR-07" Branch="feature/spaces" Description="CRUD on spaces (number, level, type, status) and generation of spaces for a level." />
+@if (form is not null)
+{
+    <section class="pk-card pk-section">
+        <h2>@(editing is null ? "Add a space" : $"Edit space {editing.SpaceNumber}")</h2>
+        <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="space">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="space-number">Number</label>
+                    <InputText @ref="formInput" id="space-number" class="form-control" autocomplete="off" aria-describedby="space-number-error" @bind-Value="form.Number" />
+                    <ValidationMessage id="space-number-error" For="() => form.Number" />
+                </div>
+                <div class="col-sm-6 col-md-4">
+                    <label class="form-label" for="space-level">Level</label>
+                    <InputSelect id="space-level" class="form-select" @bind-Value="form.LevelId">
+                        @LevelOptions
+                    </InputSelect>
+                </div>
+                <div class="col-sm-6 col-md-4">
+                    <label class="form-label" for="space-type">Type</label>
+                    <InputSelect id="space-type" class="form-select" @bind-Value="form.Type">
+                        @TypeOptions
+                    </InputSelect>
+                </div>
+                <div class="col-12 d-flex gap-2">
+                    <button class="btn btn-primary" type="submit" disabled="@busy">@(editing is null ? "Add space" : "Save changes")</button>
+                    <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => form = null">Cancel</button>
+                </div>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@if (generator is not null)
+{
+    <section class="pk-card pk-section">
+        <h2>Generate spaces</h2>
+        <EditForm Model="generator" OnValidSubmit="GenerateAsync" OnInvalidSubmit="FocusInvalidAsync" FormName="generate-spaces">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="generate-prefix">Prefix</label>
+                    <InputText @ref="formInput" id="generate-prefix" class="form-control" autocomplete="off" aria-describedby="generate-hint generate-prefix-error" @bind-Value="generator.Prefix" />
+                    <ValidationMessage id="generate-prefix-error" For="() => generator.Prefix" />
+                </div>
+                <div class="col-sm-6 col-md-4">
+                    <label class="form-label" for="generate-level">Level</label>
+                    <InputSelect id="generate-level" class="form-select" @bind-Value="generator.LevelId">
+                        @LevelOptions
+                    </InputSelect>
+                </div>
+                <div class="col-sm-6 col-md-4">
+                    <label class="form-label" for="generate-count">How many</label>
+                    <InputNumber id="generate-count" class="form-control" ParsingErrorMessage="Enter a number." aria-describedby="generate-count-error" @bind-Value="generator.Count" />
+                    <ValidationMessage id="generate-count-error" For="() => generator.Count" />
+                </div>
+                <div id="generate-hint" class="col-12 form-text">Prefix A gives A-001, A-002 and so on, all of type Standard. Each batch on a level needs its own prefix.</div>
+                <div class="col-12 d-flex gap-2">
+                    <button class="btn btn-primary" type="submit" disabled="@busy">Generate</button>
+                    <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => generator = null">Cancel</button>
+                </div>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@if (lots is null)
+{
+    <p class="muted">@(failed ? "The spaces could not be loaded. Reload the page to try again." : "Loading spaces...")</p>
+}
+else if (lots.Count == 0)
+{
+    <div class="pk-empty"><strong>No active car park</strong><p>Spaces belong to a car park. <a href="manager/car-parks">Add a car park</a></p></div>
+}
+else
+{
+    <section class="pk-card pk-section">
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label" for="filter-lot">Car park</label>
+                <select id="filter-lot" class="form-select" value="@lotId" disabled="@busy" @onchange="ChangeLotAsync">
+                    @foreach (var lot in lots)
+                    {
+                        <option value="@lot.Id">@lot.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label" for="filter-level">Level</label>
+                <select id="filter-level" class="form-select" disabled="@busy" @bind="levelId" @bind:after="() => LoadAsync(1)">
+                    <option value="">All levels</option>
+                    @foreach (var level in levels)
+                    {
+                        <option value="@level.Id">@level.Name@(level.IsActive ? "" : " (inactive)")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label class="form-label" for="filter-type">Type</label>
+                <select id="filter-type" class="form-select" disabled="@busy" @bind="type" @bind:after="() => LoadAsync(1)">
+                    <option value="">All types</option>
+                    @TypeOptions
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label class="form-label" for="filter-status">Status</label>
+                <select id="filter-status" class="form-select" disabled="@busy" @bind="status" @bind:after="() => LoadAsync(1)">
+                    <option value="">All statuses</option>
+                    @foreach (var value in Enum.GetValues<ParkingSpaceStatus>())
+                    {
+                        <option value="@value">@value.Label()</option>
+                    }
+                    <option value="@Removed">Removed</option>
+                </select>
+            </div>
+        </div>
+        <SearchBox Placeholder="Search by space number" SearchRequested="SearchAsync" />
+
+        @if (list is null)
+        {
+            <p class="muted mt-3">@(failed ? "The spaces could not be loaded. Reload the page to try again." : "Loading spaces...")</p>
+        }
+        else if (list.TotalCount == 0)
+        {
+            <div class="pk-empty mt-3">
+                @if (!ActiveLevels.Any())
+                {
+                    <strong>This car park has no active level</strong><p>Spaces belong to a level. <a href="manager/car-parks">Add a level</a></p>
+                }
+                else if (Filtering)
+                {
+                    <strong>No space matches these filters</strong>
+                }
+                else
+                {
+                    <strong>No spaces yet</strong><p>Add one space, or generate all the spaces of a level at once.</p>
+                }
+            </div>
+        }
+        else
+        {
+            <p class="muted mt-3" role="status">@(list.TotalCount == 1 ? "1 space" : $"{list.TotalCount:N0} spaces")</p>
+            <div class="pk-table-box">
+                <table class="table pk-table align-middle" role="table">
+                    <thead role="rowgroup"><tr role="row"><th role="columnheader">Number</th><th role="columnheader">Level</th><th role="columnheader">Type</th><th role="columnheader">Status</th><th role="columnheader">Actions</th></tr></thead>
+                    <tbody role="rowgroup">
+                        @foreach (var space in list.Items)
+                        {
+                            <tr role="row" @key="space.Id">
+                                <td role="cell" data-label="Number"><strong>@space.SpaceNumber</strong></td>
+                                <td role="cell" data-label="Level">@space.LevelName</td>
+                                <td role="cell" data-label="Type">@space.Type.Label()</td>
+                                <td role="cell" data-label="Status"><span class="pk-badge @BadgeCss(space)">@(space.IsActive ? space.Status.Label() : "Removed")</span></td>
+                                <td role="cell" data-label="Actions">
+                                    @if (space.IsActive)
+                                    {
+                                        <div class="pk-row-actions">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Edit {space.SpaceNumber}")" @onclick="() => OpenForm(space)">Edit</button>
+                                            @if (space.Status == ParkingSpaceStatus.OutOfService)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Put {space.SpaceNumber} back in service")" @onclick="() => SetOutOfServiceAsync(space, false)">Back in service</button>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" aria-label="@($"Take {space.SpaceNumber} out of service")" @onclick="() => SetOutOfServiceAsync(space, true)">Out of service</button>
+                                            }
+                                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Remove {space.SpaceNumber}")" @onclick="() => removing = space">Remove</button>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Pager PageNumber="@list.PageNumber" TotalPages="@list.TotalPages" PageChanged="LoadAsync" />
+        }
+    </section>
+}
+
+<ConfirmDialog Visible="@(removing is not null)" Title="Remove space"
+               Message="@($"Remove space {removing?.SpaceNumber}? This cannot be undone and its number cannot be used again on this level. To close it for a while, use Out of service.")"
+               ConfirmText="Remove space" Danger="true" Responded="RemoveAsync" />
+
+@code {
+    // Removed is not a status of the space itself, so it has no value in the enum.
+    private const string Removed = "Removed";
+
+    [SupplyParameterFromQuery] private int? CarPark { get; set; }
+
+    private IReadOnlyList<ParkingLotDto>? lots;
+    private IReadOnlyList<ParkingLevelDto> levels = [];
+    private PagedResult<ParkingSpaceDto>? list;
+    private int lotId;
+    private int? levelId;
+    private ParkingSpaceType? type;
+    private string status = "";
+    private string search = "";
+    private SpaceModel? form;
+    private GeneratorModel? generator;
+    private ParkingSpaceDto? editing;
+    private ParkingSpaceDto? removing;
+    private bool failed;
+    private bool busy;
+    private bool focusForm;
+    private InputText? formInput;
+
+    private IEnumerable<ParkingLevelDto> ActiveLevels => levels.Where(x => x.IsActive);
+    private bool Filtering => levelId is not null || type is not null || status != "" || search != "";
+
+    private RenderFragment LevelOptions => @<text>
+        @foreach (var level in ActiveLevels)
+        {
+            <option value="@level.Id">@level.Name</option>
+        }
+    </text>;
+
+    private static readonly RenderFragment TypeOptions = @<text>
+        @foreach (var value in Enum.GetValues<ParkingSpaceType>())
+        {
+            <option value="@value">@value.Label()</option>
+        }
+    </text>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var active = (await LotService.GetAllAsync()).Where(x => x.IsActive).ToList();
+            if (active.Count > 0)
+            {
+                lotId = (active.FirstOrDefault(x => x.Id == CarPark) ?? active[0]).Id;
+                levels = await LevelService.GetByParkingLotAsync(lotId);
+            }
+            lots = active;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading car parks failed");
+            failed = true;
+            return;
+        }
+        if (lots.Count > 0) await LoadAsync(1);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The form sits above the list and can be off-screen on a phone.
+        if (!focusForm || formInput?.Element is not { } input) return;
+        focusForm = false;
+        await input.FocusAsync();
+    }
+
+    private async Task FocusInvalidAsync() => await JS.InvokeVoidAsync("parkingUi.focusInvalid");
+
+    private Task LoadAsync(int pageNumber) => RunAsync(() => Task.FromResult<string?>(null), pageNumber);
+
+    private Task SearchAsync(string text)
+    {
+        search = text;
+        return LoadAsync(1);
+    }
+
+    private Task ChangeLotAsync(ChangeEventArgs change) => RunAsync(async () =>
+    {
+        lotId = int.Parse(change.Value!.ToString()!);
+        levelId = null;
+        form = null;
+        generator = null;
+        levels = await LevelService.GetByParkingLotAsync(lotId);
+        return null;
+    }, 1);
+
+    private void OpenForm(ParkingSpaceDto? space)
+    {
+        generator = null;
+        editing = space;
+        form = space is null
+            ? new() { LevelId = DefaultLevelId }
+            : new() { Number = space.SpaceNumber, LevelId = space.ParkingLevelId, Type = space.Type };
+        focusForm = true;
+    }
+
+    private void OpenGenerator()
+    {
+        form = null;
+        generator = new() { LevelId = DefaultLevelId };
+        focusForm = true;
+    }
+
+    private int DefaultLevelId => (ActiveLevels.FirstOrDefault(x => x.Id == levelId) ?? ActiveLevels.First()).Id;
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        var request = new CreateParkingSpaceRequest { ParkingLevelId = form!.LevelId, SpaceNumber = form.Number, Type = form.Type };
+        if (editing is null) await SpaceService.CreateAsync(request);
+        else Found(await SpaceService.UpdateAsync(editing.Id, request));
+        form = null;
+        return $"Space {request.SpaceNumber.Trim()} saved.";
+    });
+
+    private Task GenerateAsync() => RunAsync(async () =>
+    {
+        var count = await SpaceService.GenerateSpacesAsync(generator!.LevelId, generator.Count, generator.Prefix);
+        generator = null;
+        return count == 1 ? "1 space created." : $"{count} spaces created.";
+    }, 1);
+
+    private Task SetOutOfServiceAsync(ParkingSpaceDto space, bool outOfService) => RunAsync(async () =>
+    {
+        Found(await SpaceService.SetOutOfServiceAsync(space.Id, outOfService));
+        return $"Space {space.SpaceNumber} is {(outOfService ? "out of service" : "back in service")}.";
+    });
+
+    private Task RemoveAsync(bool confirmed)
+    {
+        var space = removing;
+        removing = null;
+        return !confirmed || space is null ? Task.CompletedTask : RunAsync(async () =>
+        {
+            Found(await SpaceService.DeactivateAsync(space.Id));
+            if (editing?.Id == space.Id) form = null;
+            return $"Space {space.SpaceNumber} removed.";
+        });
+    }
+
+    private static void Found(bool found)
+    {
+        if (!found) throw new InvalidOperationException("This space no longer exists. Reload the page.");
+    }
+
+    private async Task RunAsync(Func<Task<string?>> action, int? pageNumber = null)
+    {
+        if (busy) return;
+        busy = true;
+        failed = false;
+        try
+        {
+            if (await action() is { } message) Alerts.Show(AlertKind.Success, message);
+            list = await SpaceService.ListAsync(new SpaceListRequest(lotId, levelId, type,
+                Enum.TryParse<ParkingSpaceStatus>(status, out var value) ? value : null, status == Removed, search,
+                pageNumber ?? list?.PageNumber ?? 1));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Alerts.Show(AlertKind.Danger, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Space action failed");
+            failed = true;
+            Alerts.Show(AlertKind.Danger, "The action could not be completed. Please try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string BadgeCss(ParkingSpaceDto space) => !space.IsActive ? "pk-badge--neutral" : space.Status switch
+    {
+        ParkingSpaceStatus.Available => "pk-badge--success",
+        ParkingSpaceStatus.Reserved => "pk-badge--warning",
+        ParkingSpaceStatus.Occupied => "pk-badge--danger",
+        _ => "pk-badge--neutral"
+    };
+
+    private sealed class SpaceModel
+    {
+        [Required(ErrorMessage = "Enter the space number."), StringLength(30, ErrorMessage = "The space number is too long.")]
+        public string Number { get; set; } = "";
+
+        public int LevelId { get; set; }
+
+        public ParkingSpaceType Type { get; set; }
+    }
+
+    private sealed class GeneratorModel
+    {
+        [Required(ErrorMessage = "Enter a prefix."), StringLength(20, ErrorMessage = "The prefix is too long.")]
+        public string Prefix { get; set; } = "";
+
+        public int LevelId { get; set; }
+
+        [Range(1, 500, ErrorMessage = "Enter a number from 1 to 500.")]
+        public int Count { get; set; } = 10;
+    }
+}

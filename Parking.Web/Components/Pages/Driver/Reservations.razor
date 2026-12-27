@@ -25,7 +25,7 @@
 <section class="pk-card pk-section">
     <div class="row g-3 mb-3">
         <div class="col-12"><SearchBox Placeholder="Code, car park or licence plate" SearchRequested="text => LoadAsync(request with { Text = text, PageNumber = 1 })" /></div>
-        <div class="col-sm-6">
+        <div class="col-6">
             <label class="form-label" for="reservation-status">Status</label>
             <select id="reservation-status" class="form-select" value="@request.Status" @onchange="FilterAsync">
                 <option value="">All</option>
@@ -35,7 +35,7 @@
                 }
             </select>
         </div>
-        <div class="col-sm-6">
+        <div class="col-6">
             <label class="form-label" for="reservation-sort">Sort by</label>
             <select id="reservation-sort" class="form-select" value="@request.Sort" @onchange="SortAsync">
                 <option value="@ReservationSort.LatestArrival">Latest arrival</option>

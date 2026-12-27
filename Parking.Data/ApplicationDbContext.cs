@@ -23,7 +23,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<PricingRule> PricingRules => Set<PricingRule>();
 
     public DbSet<Reservation> Reservations => Set<Reservation>();
-    public DbSet<ReservationExtension> ReservationExtensions => Set<ReservationExtension>();
+    public DbSet<AccessLog> AccessLogs => Set<AccessLog>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -147,21 +147,14 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
-        builder.Entity<ReservationExtension>(entity =>
+        builder.Entity<AccessLog>(entity =>
         {
-            entity.ToTable(table => table.HasCheckConstraint("CK_ReservationExtensions_NewEndAfterOldEnd", "[NewEndUtc] > [OldEndUtc]"));
-            entity.Property(x => x.Code).HasMaxLength(30).IsRequired();
             var utc = new ValueConverter<DateTime, DateTime>(x => x, x => DateTime.SpecifyKind(x, DateTimeKind.Utc));
-            entity.Property(x => x.OldEndUtc).HasConversion(utc);
-            entity.Property(x => x.NewEndUtc).HasConversion(utc);
-            entity.Property(x => x.CreatedAtUtc).HasConversion(utc);
-            entity.Property(x => x.HoldUntilUtc).HasConversion(utc);
-            entity.Property(x => x.PaymentStartedAtUtc).HasConversion(utc);
-            entity.Property(x => x.Status).IsConcurrencyToken();
-            entity.HasIndex(x => x.Code).IsUnique();
-            entity.HasIndex(x => x.Status);
-            entity.HasOne(x => x.Reservation).WithMany().HasForeignKey(x => x.ReservationId)
-                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(x => x.EntryAtUtc).HasConversion(utc);
+            // Two agents must not fix two different fees for the same exit.
+            entity.Property(x => x.ExitAtUtc).HasConversion(utc).IsConcurrencyToken();
+            entity.HasOne(x => x.Reservation).WithOne().HasForeignKey<AccessLog>(x => x.ReservationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

@@ -7,19 +7,13 @@ using Parking.Services.Interfaces;
 
 namespace Parking.Services.Services;
 
-public class ParkingLevelService : IParkingLevelService
+public class ParkingLevelService(IDbContextFactory<ApplicationDbContext> factory) : IParkingLevelService
 {
-    private readonly ApplicationDbContext _context;
-
-    public ParkingLevelService(ApplicationDbContext context)
-    {
-        _context = context;
-    }
-
     public async Task<IReadOnlyList<ParkingLevelDto>>
         GetByParkingLotAsync(int parkingLotId)
     {
-        return await _context.ParkingLevels
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingLevels
             .AsNoTracking()
             .Where(l => l.ParkingLotId == parkingLotId)
             .OrderBy(l => l.LevelNumber)
@@ -31,7 +25,7 @@ public class ParkingLevelService : IParkingLevelService
                 Name = l.Name,
                 LevelNumber = l.LevelNumber,
                 IsActive = l.IsActive,
-                TotalSpaces = _context.ParkingSpaces.Count(
+                TotalSpaces = context.ParkingSpaces.Count(
                     s => s.ParkingLevelId == l.Id)
             })
             .ToListAsync();
@@ -39,7 +33,8 @@ public class ParkingLevelService : IParkingLevelService
 
     public async Task<ParkingLevelDto?> GetByIdAsync(int id)
     {
-        return await _context.ParkingLevels
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingLevels
             .AsNoTracking()
             .Where(l => l.Id == id)
             .Select(l => new ParkingLevelDto
@@ -50,7 +45,7 @@ public class ParkingLevelService : IParkingLevelService
                 Name = l.Name,
                 LevelNumber = l.LevelNumber,
                 IsActive = l.IsActive,
-                TotalSpaces = _context.ParkingSpaces.Count(
+                TotalSpaces = context.ParkingSpaces.Count(
                     s => s.ParkingLevelId == l.Id)
             })
             .FirstOrDefaultAsync();
@@ -59,26 +54,27 @@ public class ParkingLevelService : IParkingLevelService
     public async Task<ParkingLevelDto> CreateAsync(
         CreateParkingLevelRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var parkingLot = await _context.ParkingLots
+        var parkingLot = await context.ParkingLots
             .FirstOrDefaultAsync(p =>
                 p.Id == request.ParkingLotId && p.IsActive);
 
         if (parkingLot == null)
         {
             throw new InvalidOperationException(
-                "The selected parking lot does not exist or is inactive.");
+                "The selected car park does not exist or is inactive.");
         }
 
-        bool duplicate = await _context.ParkingLevels.AnyAsync(l =>
+        bool duplicate = await context.ParkingLevels.AnyAsync(l =>
             l.ParkingLotId == request.ParkingLotId &&
             l.LevelNumber == request.LevelNumber);
 
         if (duplicate)
         {
             throw new InvalidOperationException(
-                "This level number already exists in the selected parking lot.");
+                "This level number already exists in the selected car park.");
         }
 
         var level = new ParkingLevel
@@ -89,9 +85,9 @@ public class ParkingLevelService : IParkingLevelService
             IsActive = true
         };
 
-        _context.ParkingLevels.Add(level);
+        context.ParkingLevels.Add(level);
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return new ParkingLevelDto
         {
@@ -109,25 +105,26 @@ public class ParkingLevelService : IParkingLevelService
         int id,
         CreateParkingLevelRequest request)
     {
+        await using var context = await factory.CreateDbContextAsync();
         ValidateRequest(request);
 
-        var level = await _context.ParkingLevels
+        var level = await context.ParkingLevels
             .FirstOrDefaultAsync(l => l.Id == id);
 
         if (level == null)
             return false;
 
-        var parkingLot = await _context.ParkingLots
+        var parkingLot = await context.ParkingLots
             .FirstOrDefaultAsync(p =>
                 p.Id == request.ParkingLotId && p.IsActive);
 
         if (parkingLot == null)
         {
             throw new InvalidOperationException(
-                "The selected parking lot does not exist or is inactive.");
+                "The selected car park does not exist or is inactive.");
         }
 
-        bool duplicate = await _context.ParkingLevels.AnyAsync(l =>
+        bool duplicate = await context.ParkingLevels.AnyAsync(l =>
             l.Id != id &&
             l.ParkingLotId == request.ParkingLotId &&
             l.LevelNumber == request.LevelNumber);
@@ -135,21 +132,22 @@ public class ParkingLevelService : IParkingLevelService
         if (duplicate)
         {
             throw new InvalidOperationException(
-                "This level number already exists in the selected parking lot.");
+                "This level number already exists in the selected car park.");
         }
 
         level.ParkingLotId = request.ParkingLotId;
         level.Name = request.Name.Trim();
         level.LevelNumber = request.LevelNumber;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
 
     public async Task<bool> DeactivateAsync(int id)
     {
-        var level = await _context.ParkingLevels
+        await using var context = await factory.CreateDbContextAsync();
+        var level = await context.ParkingLevels
             .FirstOrDefaultAsync(l => l.Id == id);
 
         if (level == null)
@@ -157,7 +155,7 @@ public class ParkingLevelService : IParkingLevelService
 
         level.IsActive = false;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         return true;
     }
@@ -168,7 +166,7 @@ public class ParkingLevelService : IParkingLevelService
         ArgumentNullException.ThrowIfNull(request);
 
         if (request.ParkingLotId <= 0)
-            throw new ArgumentException("A valid parking lot is required.");
+            throw new ArgumentException("A valid car park is required.");
 
         if (string.IsNullOrWhiteSpace(request.Name))
             throw new ArgumentException("Level name is required.");

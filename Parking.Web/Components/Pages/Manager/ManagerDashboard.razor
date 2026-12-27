@@ -1,15 +1,174 @@
 @page "/manager"
 @attribute [Authorize(Roles = AppRoles.Manager)]
+@using System.Globalization
+@using Parking.Services.DTOs
+@using Parking.Services.Exceptions
+@using Parking.Services.Extensions
+@using Parking.Services.Interfaces
+@using Parking.Services.Models
+@inject IManagerDashboardService Dashboard
+@inject IReportService Reports
+@inject TimeProvider Clock
+@inject ILogger<ManagerDashboard> Logger
 
 <PageTitle>Manager dashboard</PageTitle>
 
-<div class="pk-page-header"><h1>Manager dashboard</h1></div>
-
-<div class="pk-grid mb-4">
-    <StatCard Title="Occupancy" Value="—" Hint="Per car park and hour" />
-    <StatCard Title="Reservations" Value="—" Hint="Selected period" />
-    <StatCard Title="Revenue" Value="—" Hint="Selected period" />
-    <StatCard Title="Cancellations" Value="—" Hint="No-show and cancellation rates" />
+<div class="pk-page-header">
+    <div><h1>Manager dashboard</h1><p class="pk-page-description">Your car parks right now, and how they were used.</p></div>
 </div>
 
-<PagePlaceholder Title="Dashboard content" Owner="Member 2" Requirements="FR-24" Branch="feature/manager-dashboard" Description="Shortcuts and statistics for this role. Replace the placeholder cards with real data." />
+@if (error is not null)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+<section class="pk-section">
+    <h2>Right now</h2>
+    <div class="pk-grid">
+        <StatCard Title="Car parks" Value="@Number(spaces?.TotalParkingLots)" Hint="Active" Href="manager/car-parks" />
+        <StatCard Title="Spaces" Value="@Number(spaces?.TotalSpaces)" Hint="In active car parks" Href="manager/spaces" />
+        <StatCard Title="Occupied" Value="@Number(spaces?.OccupiedSpaces)" Hint="A vehicle is inside" />
+        <StatCard Title="Out of service" Value="@Number(spaces?.OutOfServiceSpaces)" Hint="Closed for now" />
+    </div>
+</section>
+
+<section class="pk-card pk-section">
+    <h2>Period</h2>
+    <EditForm Model="filters" OnValidSubmit="LoadActivityAsync" FormName="period">
+        <div class="row g-3 align-items-end">
+            <div class="col-6 col-md-4">
+                <label class="form-label" for="period-from">From</label>
+                <InputDate id="period-from" class="form-control" @bind-Value="filters.From" />
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label" for="period-through">Through</label>
+                <InputDate id="period-through" class="form-control" @bind-Value="filters.Through" />
+            </div>
+            <div class="col-md-4"><button class="btn btn-primary" type="submit" disabled="@busy">Apply dates</button></div>
+        </div>
+    </EditForm>
+</section>
+
+<div class="pk-grid pk-section">
+    <StatCard Title="Reservations" Value="@Number(activity?.Reservations)" Hint="Paid, starting in the period" />
+    <StatCard Title="Revenue" Value="@(revenue is null ? "—" : $"{revenue:N0} XAF")" Hint="Paid in the period, after refunds" Href="manager/reports" />
+    <StatCard Title="No-shows" Value="@Rate(activity?.NoShows)" Hint="@Of(activity?.NoShows)" />
+    <StatCard Title="Cancellations" Value="@Rate(activity?.Cancelled)" Hint="@Of(activity?.Cancelled)" />
+</div>
+
+@if (activity is not null)
+{
+    @if (activity.CarParks.Count == 0)
+    {
+        <div class="pk-empty"><strong>No active car park</strong><p><a href="manager/car-parks">Add a car park</a> to see its occupancy here.</p></div>
+    }
+    else
+    {
+        <section class="pk-card pk-section">
+            <h2>Occupancy per car park</h2>
+            <p class="muted">Booked share of the opening hours. Cancellations and no-shows do not count.</p>
+            <div class="pk-table-box">
+                <table class="table pk-table align-middle" role="table">
+                    <thead role="rowgroup"><tr role="row"><th role="columnheader">Car park</th><th role="columnheader">Occupied now</th><th role="columnheader">Reservations</th><th role="columnheader" class="occupancy">Occupancy in the period</th></tr></thead>
+                    <tbody role="rowgroup">
+                        @foreach (var lot in activity.CarParks)
+                        {
+                            <tr role="row" @key="lot.Id">
+                                <td role="cell" data-label="Car park"><strong>@lot.Name</strong></td>
+                                <td role="cell" data-label="Now">@(spaces?.ParkingLots.FirstOrDefault(x => x.ParkingLotId == lot.Id)?.OccupiedSpaces ?? 0) of @lot.Spaces</td>
+                                <td role="cell" data-label="Reservations">@lot.Reservations.ToString("N0")</td>
+                                <td role="cell" data-label="Occupancy"><div class="occupancy-row">@Bar(lot.Occupancy)</div></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="pk-card pk-section">
+            <div class="pk-section-heading">
+                <h2>Occupancy per hour</h2>
+                <div>
+                    <label class="visually-hidden" for="hours-lot">Car park</label>
+                    <select id="hours-lot" class="form-select" @bind="hoursLotId">
+                        <option value="">All car parks</option>
+                        @foreach (var lot in activity.CarParks)
+                        {
+                            <option value="@lot.Id">@lot.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <p class="muted">Average booked share of the spaces at each hour, in Cameroon time.</p>
+            <ol class="hours">
+                @foreach (var (hour, share) in activity.OccupancyByHour(hoursLotId).Index())
+                {
+                    <li class="occupancy-row"><span class="hour">@($"{hour:00}:00")</span>@Bar(share)</li>
+                }
+            </ol>
+        </section>
+    }
+}
+else if (error is null)
+{
+    <p class="muted">Loading...</p>
+}
+
+@code {
+    private readonly Period filters = new();
+    private ManagerDashboardDto? spaces;
+    private ManagerActivity? activity;
+    private long? revenue;
+    private int? hoursLotId;
+    private string? error;
+    private bool busy;
+
+    private RenderFragment Bar(double share) => @<text>
+        <span class="track" aria-hidden="true"><span class="fill" style="@FormattableString.Invariant($"width:{share * 100:0.##}%")"></span></span><span class="share">@Percent(share)</span>
+    </text>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime.ToCameroonDateTime());
+        (filters.From, filters.Through) = (new DateOnly(today.Year, today.Month, 1), today);
+        await LoadActivityAsync();
+    }
+
+    private async Task LoadActivityAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            spaces = await Dashboard.GetDashboardAsync();
+            var loaded = await Dashboard.GetActivityAsync(filters.From, filters.Through);
+            revenue = (await Reports.RevenueAsync(filters.From, filters.Through, 1, 1)).TotalXaf;
+            activity = loaded;
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading the dashboard failed");
+            error = "The dashboard could not be loaded. Reload the page to try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Number(int? value) => value?.ToString("N0") ?? "—";
+    private static string Percent(double share) => share is > 0 and < 0.01 ? "<1%" : share.ToString("0%", CultureInfo.InvariantCulture);
+    private string Rate(int? count) => count is null ? "—" : Percent(activity!.Reservations == 0 ? 0 : (double)count.Value / activity.Reservations);
+    private string? Of(int? count) => count is null ? null : $"{count:N0} of {activity!.Reservations:N0} reservations";
+
+    private sealed class Period
+    {
+        public DateOnly From { get; set; }
+        public DateOnly Through { get; set; }
+    }
+}
