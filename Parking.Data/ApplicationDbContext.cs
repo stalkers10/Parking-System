@@ -132,6 +132,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             entity.Property(x => x.EndUtc).HasConversion(utc);
             entity.Property(x => x.CreatedAtUtc).HasConversion(utc);
             entity.Property(x => x.HoldUntilUtc).HasConversion(utc);
+            entity.Property(x => x.CancelledAtUtc).HasConversion(utc);
             entity.Property(x => x.Status).IsConcurrencyToken();
             entity.HasIndex(x => x.Code).IsUnique();
             entity.HasIndex(x => new { x.ParkingSpaceId, x.StartUtc, x.EndUtc });

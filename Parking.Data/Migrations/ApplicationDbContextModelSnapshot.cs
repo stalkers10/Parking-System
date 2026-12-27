@@ -569,6 +569,9 @@ namespace Parking.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -620,6 +623,59 @@ namespace Parking.Data.Migrations
                     b.ToTable("Reservations", t =>
                         {
                             t.HasCheckConstraint("CK_Reservations_EndAfterStart", "[EndUtc] > [StartUtc]");
+                        });
+                });
+
+            modelBuilder.Entity("Parking.Data.Entities.ReservationExtension", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("HoldUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("NewEndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("OldEndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PaymentStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("PriceXaf")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ReservationId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("ReservationExtensions", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReservationExtensions_NewEndAfterOldEnd", "[NewEndUtc] > [OldEndUtc]");
                         });
                 });
 
@@ -811,6 +867,17 @@ namespace Parking.Data.Migrations
                     b.Navigation("ParkingSpace");
 
                     b.Navigation("Vehicle");
+                });
+
+            modelBuilder.Entity("Parking.Data.Entities.ReservationExtension", b =>
+                {
+                    b.HasOne("Parking.Data.Entities.Reservation", "Reservation")
+                        .WithMany()
+                        .HasForeignKey("ReservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Reservation");
                 });
 
             modelBuilder.Entity("Parking.Data.Entities.Vehicle", b =>

@@ -8,7 +8,10 @@ public sealed record CreateReservationRequest(int VehicleId, int ParkingLotId, D
 
 public sealed record ReservationItem(string Code, ReservationStatus Status, string ParkingLot, string Address,
     string Level, string SpaceNumber, string Plate, DateTime StartUtc, DateTime EndUtc, int PriceXaf,
-    DateTime? HoldUntilUtc, PaymentStatus? PaymentStatus);
+    DateTime? HoldUntilUtc, PaymentStatus? PaymentStatus, ExtensionItem? Extension);
+
+// The unpaid extension of a reservation. HoldUntilUtc can be over while the payment is still being checked.
+public sealed record ExtensionItem(string Code, DateTime NewEndUtc, int PriceXaf, DateTime HoldUntilUtc, PaymentStatus? PaymentStatus);
 
 public enum ReservationSort { LatestArrival, EarliestArrival, HighestPrice }
 

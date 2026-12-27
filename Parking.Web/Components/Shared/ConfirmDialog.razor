@@ -5,7 +5,7 @@
     <h2 id="@titleId">@title</h2>
     <p id="@messageId">@message</p>
     <div class="pk-dialog-actions">
-        <button type="button" class="btn btn-secondary" autofocus @onclick="() => RespondAsync(false)">Cancel</button>
+        <button type="button" class="btn btn-secondary" autofocus @onclick="() => RespondAsync(false)">@dismissText</button>
         <button type="button" class="btn @(danger ? "btn-danger" : "btn-primary")" @onclick="() => RespondAsync(true)">@confirmText</button>
     </div>
 </dialog>
@@ -15,6 +15,7 @@
     [Parameter] public string Title { get; set; } = "Confirm action";
     [Parameter] public string Message { get; set; } = "Are you sure?";
     [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public string DismissText { get; set; } = "Cancel";
     [Parameter] public bool Danger { get; set; }
     [Parameter] public EventCallback<bool> Responded { get; set; }
     private readonly string titleId = $"confirm-{Guid.NewGuid():N}";
@@ -22,12 +23,12 @@
     private ElementReference dialog;
     private bool open;
     private bool danger;
-    private string? title, message, confirmText;
+    private string? title, message, confirmText, dismissText;
 
     protected override void OnParametersSet()
     {
         // Pages clear their selection on close. Keep the last text while the dialog fades out.
-        if (Visible) (title, message, confirmText, danger) = (Title, Message, ConfirmText, Danger);
+        if (Visible) (title, message, confirmText, dismissText, danger) = (Title, Message, ConfirmText, DismissText, Danger);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
