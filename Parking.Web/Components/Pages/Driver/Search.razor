@@ -21,7 +21,7 @@
     <h2>Your stay</h2>
     @if (cities is null)
     {
-        <p class="muted">@(failed ? "The cities could not be loaded. Reload the page to try again." : "Loading cities...")</p>
+        <LoadState Text="cities" Failed="@failed" />
     }
     else if (cities.Count == 0)
     {

@@ -14,7 +14,7 @@
     <div><h1>Payments and receipts</h1><p class="pk-page-description">Review your payments and open your receipts.</p></div>
 </div>
 
-@if (error is not null)
+@if (error is not null && items is not null)
 {
     <div class="alert alert-warning" role="alert">@error</div>
 }
@@ -22,7 +22,7 @@
     <h2>Payment history</h2>
     @if (items is null)
     {
-        <p class="muted">@(error is null ? "Loading payments..." : "No payments loaded.")</p>
+        <LoadState Text="payments" Failed="@(error is not null)" />
     }
     else if (items.TotalCount == 0)
     {
@@ -119,7 +119,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading payments failed");
-            error = "Your payments could not be loaded. Reload the page to try again.";
+            error = "Your payments could not be loaded. Please try again.";
         }
     }
 

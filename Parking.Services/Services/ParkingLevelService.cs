@@ -144,6 +144,13 @@ public class ParkingLevelService(IDbContextFactory<ApplicationDbContext> factory
         return true;
     }
 
+    public async Task<bool> ActivateAsync(int id)
+    {
+        await using var context = await factory.CreateDbContextAsync();
+        return await context.ParkingLevels.Where(x => x.Id == id)
+            .ExecuteUpdateAsync(x => x.SetProperty(e => e.IsActive, true)) > 0;
+    }
+
     public async Task<bool> DeactivateAsync(int id)
     {
         await using var context = await factory.CreateDbContextAsync();

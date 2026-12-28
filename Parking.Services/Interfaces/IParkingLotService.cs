@@ -13,4 +13,6 @@ public interface IParkingLotService
     Task<bool> UpdateAsync(int id, CreateParkingLotRequest request);
 
     Task<bool> DeactivateAsync(int id);
+
+    Task<bool> ActivateAsync(int id);
 }

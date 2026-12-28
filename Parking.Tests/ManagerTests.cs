@@ -33,6 +33,9 @@ public sealed class ManagerTests
         Assert.True(await service.DeactivateAsync(1));
         Assert.Equal("A2,A10", await NumbersAsync(new(1)));
         Assert.Equal("A1", await NumbersAsync(new(1, Removed: true)));
+        Assert.True(await service.ActivateAsync(1));
+        Assert.Equal("A1,A2,A10", await NumbersAsync(new(1)));
+        Assert.False(await service.ActivateAsync(99));
 
         async Task<string> NumbersAsync(SpaceListRequest request) =>
             string.Join(",", (await service.ListAsync(request)).Items.Select(x => x.SpaceNumber));

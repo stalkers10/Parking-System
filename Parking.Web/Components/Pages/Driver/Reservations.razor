@@ -17,7 +17,7 @@
     <a class="btn btn-primary" href="driver/search">Find a space</a>
 </div>
 
-@if (error is not null)
+@if (error is not null && items is not null)
 {
     <div class="alert alert-warning" role="alert">@error</div>
 }
@@ -47,7 +47,7 @@
 
     @if (items is null)
     {
-        <p class="muted">@(error is null ? "Loading reservations..." : "No reservations loaded.")</p>
+        <LoadState Text="reservations" Failed="@(error is not null)" />
     }
     else if (items.TotalCount == 0)
     {
@@ -138,7 +138,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading reservations failed");
-            error = "Your reservations could not be loaded. Reload the page to try again.";
+            error = "Your reservations could not be loaded. Please try again.";
         }
     }
 }

@@ -24,6 +24,8 @@ public interface IParkingSpaceService
 
     Task<bool> DeactivateAsync(int id);
 
+    Task<bool> ActivateAsync(int id);
+
     Task<int> GenerateSpacesAsync(
         int parkingLevelId,
         int numberOfSpaces,

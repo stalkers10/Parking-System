@@ -51,7 +51,7 @@
 
 <div class="pk-grid pk-section">
     <StatCard Title="Reservations" Value="@Number(activity?.Reservations)" Hint="Paid, starting in the period" />
-    <StatCard Title="Revenue" Value="@(revenue is null ? "—" : $"{revenue:N0} XAF")" Hint="Paid in the period, after refunds" Href="manager/reports" />
+    <StatCard Title="Revenue" Value="@(revenue is null ? Missing : $"{revenue:N0} XAF")" Hint="Paid in the period, after refunds" Href="manager/reports" />
     <StatCard Title="No-shows" Value="@Rate(activity?.NoShows)" Hint="@Of(activity?.NoShows)" />
     <StatCard Title="Cancellations" Value="@Rate(activity?.Cancelled)" Hint="@Of(activity?.Cancelled)" />
 </div>
@@ -111,7 +111,7 @@
 }
 else if (error is null)
 {
-    <p class="muted">Loading...</p>
+    <div class="pk-card pk-section"><LoadState Text="occupancy" /></div>
 }
 
 @code {
@@ -153,7 +153,7 @@ else if (error is null)
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading the dashboard failed");
-            error = "The dashboard could not be loaded. Reload the page to try again.";
+            error = "The dashboard could not be loaded. Please try again.";
         }
         finally
         {
@@ -161,9 +161,10 @@ else if (error is null)
         }
     }
 
-    private static string Number(int? value) => value?.ToString("N0") ?? "—";
+    private string? Missing => busy ? null : "—";
+    private string? Number(int? value) => value?.ToString("N0") ?? Missing;
     private static string Percent(double share) => share is > 0 and < 0.01 ? "<1%" : share.ToString("0%", CultureInfo.InvariantCulture);
-    private string Rate(int? count) => count is null ? "—" : Percent(activity!.Reservations == 0 ? 0 : (double)count.Value / activity.Reservations);
+    private string? Rate(int? count) => count is null ? Missing : Percent(activity!.Reservations == 0 ? 0 : (double)count.Value / activity.Reservations);
     private string? Of(int? count) => count is null ? null : $"{count:N0} of {activity!.Reservations:N0} reservations";
 
     private sealed class Period

@@ -53,7 +53,7 @@
     <h2>Registered vehicles</h2>
     @if (items is null)
     {
-        <p class="muted">@(failed ? "Your vehicles could not be loaded. Reload the page to try again." : "Loading vehicles...")</p>
+        <LoadState Text="vehicles" Failed="@failed" />
     }
     else if (items.Count == 0)
     {

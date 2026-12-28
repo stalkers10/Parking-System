@@ -10,19 +10,24 @@
 @inject ILogger<Receipt> Logger
 
 <PageTitle>Payment receipt</PageTitle>
+<Breadcrumbs Parent="Payments and receipts" ParentHref="driver/payments" Current="Payment receipt" />
 <div class="pk-page-header">
     <h1>Payment receipt</h1>
 </div>
 
 @if (!loaded)
 {
-    <p class="muted">Loading receipt...</p>
+    <LoadState Text="receipt" />
+}
+else if (failed)
+{
+    <LoadState Text="receipt" Failed="true" />
 }
 else if (payment?.ReceiptId is null || payment.IssuedAtUtc is null)
 {
     <div class="pk-empty">
-        <strong>@(failed ? "The receipt could not be loaded" : "No receipt here")</strong>
-        <p>@(failed ? "Reload the page to try again." : "Receipts exist only for your own completed payments.")</p>
+        <strong>No receipt here</strong>
+        <p>Receipts exist only for your own completed payments.</p>
         <a class="btn btn-outline-primary mt-3" href="driver/payments">Back to payments</a>
     </div>
 }

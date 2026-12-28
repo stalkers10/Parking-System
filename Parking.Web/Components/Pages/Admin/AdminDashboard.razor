@@ -18,7 +18,7 @@
 
 @if (error)
 {
-    <div class="alert alert-danger" role="alert">The dashboard could not be loaded. Reload the page to try again.</div>
+    <div class="pk-section"><LoadState Text="dashboard" Failed="true" /></div>
 }
 
 <section class="pk-card pk-section">
@@ -27,9 +27,13 @@
     {
         <p class="muted mb-0">No refund or payment waits for a decision.</p>
     }
+    else if (error)
+    {
+        <p class="muted mb-0">Not loaded.</p>
+    }
     else if (refunds is null || payments is null)
     {
-        <p class="muted mb-0">@(error ? "Not loaded." : "Loading...")</p>
+        <LoadState Text="decisions" />
     }
     else
     {
@@ -49,8 +53,8 @@
 <section class="pk-section">
 <h2>Parking</h2>
 <div class="pk-grid">
-    <StatCard Title="Reservations today" Value="@(reservationsToday?.ToString("N0") ?? "—")" Hint="Paid, arriving today" />
-    <StatCard Title="Car parks" Value="@(carParks?.ToString("N0") ?? "—")" Hint="Active" />
+    <StatCard Title="Reservations today" Value="@(reservationsToday?.ToString("N0") ?? Missing)" Hint="Paid, arriving today" />
+    <StatCard Title="Car parks" Value="@(carParks?.ToString("N0") ?? Missing)" Hint="Active" />
 </div>
 </section>
 
@@ -91,5 +95,6 @@
         }
     }
 
-    private string Count(string role) => counts?.GetValueOrDefault(role).ToString("N0") ?? "—";
+    private string? Missing => error ? "—" : null;
+    private string? Count(string role) => counts?.GetValueOrDefault(role).ToString("N0") ?? Missing;
 }

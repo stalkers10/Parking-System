@@ -94,7 +94,7 @@
 
 @if (lots is null)
 {
-    <p class="muted">@(failed ? "The spaces could not be loaded. Reload the page to try again." : "Loading spaces...")</p>
+    <LoadState Text="spaces" Failed="@failed" />
 }
 else if (lots.Count == 0)
 {
@@ -146,7 +146,7 @@ else
 
         @if (list is null)
         {
-            <p class="muted mt-3">@(failed ? "The spaces could not be loaded. Reload the page to try again." : "Loading spaces...")</p>
+            <div class="mt-3"><LoadState Text="spaces" Failed="@failed" /></div>
         }
         else if (list.TotalCount == 0)
         {
@@ -195,6 +195,12 @@ else
                                             <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Remove {space.SpaceNumber}")" @onclick="() => removing = space">Remove</button>
                                         </div>
                                     }
+                                    else
+                                    {
+                                        <div class="pk-row-actions">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Restore {space.SpaceNumber}")" @onclick="() => RestoreAsync(space)">Restore</button>
+                                        </div>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -207,7 +213,7 @@ else
 }
 
 <ConfirmDialog Visible="@(removing is not null)" Title="Remove space"
-               Message="@($"Remove space {removing?.SpaceNumber}? This cannot be undone and its number cannot be used again on this level. To close it for a while, use Out of service.")"
+               Message="@($"Remove space {removing?.SpaceNumber}? Drivers no longer see it. You can restore it later: choose the status Removed.")"
                ConfirmText="Remove space" Danger="true" Responded="RemoveAsync" />
 
 @code {
@@ -338,6 +344,12 @@ else
     {
         Found(await SpaceService.SetOutOfServiceAsync(space.Id, outOfService));
         return $"Space {space.SpaceNumber} is {(outOfService ? "out of service" : "back in service")}.";
+    });
+
+    private Task RestoreAsync(ParkingSpaceDto space) => RunAsync(async () =>
+    {
+        Found(await SpaceService.ActivateAsync(space.Id));
+        return $"Space {space.SpaceNumber} restored.";
     });
 
     private Task RemoveAsync(bool confirmed)

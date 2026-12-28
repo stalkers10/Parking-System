@@ -27,13 +27,9 @@
             <button type="button" class="btn @(needsAction ? "btn-outline-primary" : "btn-primary")" aria-pressed="@(needsAction ? "false" : "true")" disabled="@busy" @onclick="() => FilterAsync(false)">All</button>
         </div>
     </div>
-    @if (failed)
+    @if (failed || items is null)
     {
-        <div class="alert alert-danger" role="alert">Refund requests could not be loaded. Select Refresh to try again.</div>
-    }
-    else if (items is null)
-    {
-        <p class="muted">Loading requests...</p>
+        <LoadState Text="refund requests" Failed="@failed" />
     }
     else if (items.TotalCount == 0)
     {

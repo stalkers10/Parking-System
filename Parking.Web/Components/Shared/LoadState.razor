@@ -1,0 +1,27 @@
+@inject NavigationManager Navigation
+
+@if (Failed)
+{
+    <div class="pk-empty" role="alert">
+        <strong>The @Text could not be loaded</strong>
+        <p>@Hint</p>
+        <button type="button" class="btn btn-outline-primary mt-3" @onclick="() => Navigation.Refresh(forceReload: true)">Try again</button>
+    </div>
+}
+else
+{
+    <div class="pk-skeleton" role="status">
+        <span class="visually-hidden">Loading the @Text</span>
+        @for (var line = 0; line < 4; line++)
+        {
+            <span class="pk-bone" aria-hidden="true"></span>
+        }
+    </div>
+}
+
+@code {
+    // What is loading, in the middle of a sentence: "vehicles".
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public bool Failed { get; set; }
+    [Parameter] public string Hint { get; set; } = "Check your connection, then try again.";
+}

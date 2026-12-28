@@ -17,13 +17,9 @@
 
 <section class="pk-card pk-section">
     <h2>Payments to check</h2>
-    @if (failed)
+    @if (failed || items is null)
     {
-        <div class="alert alert-danger" role="alert">The payments could not be loaded. Reload the page to try again.</div>
-    }
-    else if (items is null)
-    {
-        <p class="muted">Loading payments...</p>
+        <LoadState Text="payments" Failed="@failed" />
     }
     else if (items.TotalCount == 0)
     {

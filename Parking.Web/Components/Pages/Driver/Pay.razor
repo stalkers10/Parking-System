@@ -17,9 +17,10 @@
 
 <PageTitle>@Title</PageTitle>
 
-<div class="pk-page-header"><h1>@Title</h1><a href="driver/reservations">My reservations</a></div>
+<Breadcrumbs Parent="My reservations" ParentHref="driver/reservations" Current="@Code" />
+<div class="pk-page-header"><h1>@Title</h1></div>
 
-@if (error is not null)
+@if (error is not null && item is not null)
 {
     <div class="alert alert-warning" role="alert">@error</div>
 }
@@ -30,9 +31,9 @@
     {
         <div class="pk-empty"><strong>Reservation not found</strong><p>Check the address or <a href="driver/search">search again</a>.</p></div>
     }
-    else if (error is null)
+    else
     {
-        <p class="muted">Loading reservation...</p>
+        <LoadState Text="reservation" Failed="@(error is not null)" Hint="Try again to see its status before you pay." />
     }
 }
 else
@@ -180,7 +181,7 @@ else
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading reservation failed");
-            error = "Your reservation could not be loaded. Reload the page to try again.";
+            error = "Your reservation could not be loaded. Please try again.";
         }
         loaded = true;
     }
