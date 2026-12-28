@@ -9,7 +9,16 @@
             <a class="stretched-link" href="@Href">@Title</a>
         }
     </div>
-    <div class="pk-stat-value">@Value</div>
+    <div class="pk-stat-value">
+        @if (Value is null)
+        {
+            <span class="pk-bone" aria-hidden="true"></span><span class="visually-hidden">Loading</span>
+        }
+        else
+        {
+            @Value
+        }
+    </div>
     @if (!string.IsNullOrWhiteSpace(Hint))
     {
         <div class="pk-stat-hint">@Hint</div>
@@ -18,7 +27,8 @@
 
 @code {
     [Parameter] public string Title { get; set; } = "";
-    [Parameter] public string Value { get; set; } = "";
+    // Null while the value is loading.
+    [Parameter] public string? Value { get; set; }
     [Parameter] public string? Href { get; set; }
     [Parameter] public string? Hint { get; set; }
 }

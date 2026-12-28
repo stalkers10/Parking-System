@@ -139,6 +139,12 @@
                                             <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Deactivate {level.Name}")" @onclick="() => deactivatingLevel = level">Deactivate</button>
                                         </div>
                                     }
+                                    else if (selected.IsActive)
+                                    {
+                                        <div class="pk-row-actions">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Activate {level.Name}")" @onclick="() => ActivateLevelAsync(level)">Activate</button>
+                                        </div>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -153,7 +159,7 @@
     <h2>All car parks</h2>
     @if (lots is null)
     {
-        <p class="muted">@(failed ? "The car parks could not be loaded. Reload the page to try again." : "Loading car parks...")</p>
+        <LoadState Text="car parks" Failed="@failed" />
     }
     else if (lots.Count == 0)
     {
@@ -187,6 +193,10 @@
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-danger" disabled="@busy" aria-label="@($"Deactivate {lot.Name}")" @onclick="() => deactivatingLot = lot">Deactivate</button>
                                     }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" aria-label="@($"Activate {lot.Name}")" @onclick="() => ActivateLotAsync(lot)">Activate</button>
+                                    }
                                 </div></td>
                             </tr>
                         }
@@ -198,10 +208,10 @@
 </section>
 
 <ConfirmDialog Visible="@(deactivatingLot is not null)" Title="Deactivate car park"
-               Message="@($"Close {deactivatingLot?.Name} for new reservations? Existing reservations stay valid. You cannot activate it again.")"
+               Message="@($"Close {deactivatingLot?.Name} for new reservations? Existing reservations stay valid. You can activate it again later.")"
                ConfirmText="Deactivate" Danger="true" Responded="DeactivateLotAsync" />
 <ConfirmDialog Visible="@(deactivatingLevel is not null)" Title="Deactivate level"
-               Message="@($"Close {deactivatingLevel?.Name} for new reservations? Existing reservations stay valid. You cannot activate it again.")"
+               Message="@($"Close {deactivatingLevel?.Name} for new reservations? Existing reservations stay valid. You can activate it again later.")"
                ConfirmText="Deactivate" Danger="true" Responded="DeactivateLevelAsync" />
 
 @code {
@@ -297,6 +307,18 @@
             return $"{lot.Name} deactivated.";
         });
     }
+
+    private Task ActivateLotAsync(ParkingLotDto lot) => RunAsync(async () =>
+    {
+        Found(await LotService.ActivateAsync(lot.Id));
+        return $"{lot.Name} is active again.";
+    });
+
+    private Task ActivateLevelAsync(ParkingLevelDto level) => RunAsync(async () =>
+    {
+        Found(await LevelService.ActivateAsync(level.Id));
+        return $"{level.Name} is active again.";
+    });
 
     private Task SelectAsync(ParkingLotDto lot) => RunAsync(() =>
     {

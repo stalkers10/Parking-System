@@ -16,18 +16,19 @@
 
 @if (error)
 {
-    <div class="alert alert-danger" role="alert">The dashboard could not be loaded. Reload the page to try again.</div>
+    <div class="pk-section"><LoadState Text="dashboard" Failed="true" /></div>
 }
 
 <div class="pk-grid">
-    <StatCard Title="Expected arrivals" Value="@(arrivals?.ToString("N0") ?? "—")" Hint="Today" Href="agent/arrivals" />
-    <StatCard Title="Vehicles inside" Value="@(inside?.ToString("N0") ?? "—")" Hint="Right now" Href="agent/inside" />
+    <StatCard Title="Expected arrivals" Value="@(arrivals?.ToString("N0") ?? Missing)" Hint="Today" Href="agent/arrivals" />
+    <StatCard Title="Vehicles inside" Value="@(inside?.ToString("N0") ?? Missing)" Hint="Right now" Href="agent/inside" />
 </div>
 
 @code {
     private int? arrivals;
     private int? inside;
     private bool error;
+    private string? Missing => error ? "—" : null;
 
     protected override async Task OnInitializedAsync()
     {

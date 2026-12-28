@@ -84,7 +84,7 @@
 
 @if (lots is null)
 {
-    <p class="muted">@(failed ? "The prices could not be loaded. Reload the page to try again." : "Loading prices...")</p>
+    <LoadState Text="prices" Failed="@failed" />
 }
 else if (lots.Count == 0)
 {

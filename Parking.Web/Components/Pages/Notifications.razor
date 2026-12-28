@@ -19,13 +19,13 @@
 
 <section class="pk-card pk-section">
     <h2>Recent updates</h2>
-    @if (failed)
+    @if (failed && items is not null)
     {
-        <div class="alert alert-danger" role="alert">Your notifications could not be updated. Reload the page to try again.</div>
+        <div class="alert alert-danger" role="alert">Your notifications could not be updated. Please try again.</div>
     }
     @if (items is null)
     {
-        <p class="muted">@(failed ? "No notifications loaded." : "Loading notifications...")</p>
+        <LoadState Text="notifications" Failed="@failed" />
     }
     else if (items.TotalCount == 0)
     {

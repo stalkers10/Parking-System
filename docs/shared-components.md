@@ -24,6 +24,12 @@ In a Razor page, pass the result to the pager and reload when the page changes.
 
 ## Other controls
 
+- `LoadState` stands in for content that is not there yet. Give it a `Text` such
+  as "vehicles". It shows grey lines while loading. With `Failed="true"` it shows
+  the problem and a **Try again** button. `Hint` replaces the second sentence.
+- `StatCard` shows a grey block while its `Value` is null. Pass "—" when loading failed.
+- `Breadcrumbs` accepts `Parent`, `ParentHref` and `Current`. Use it on pages that
+  are not in the menu, above the page header.
 - `SearchBox` raises `SearchRequested` with the trimmed search text or an empty
   string when cleared. Reset the page number when the search changes.
 - `SortHeader` accepts a `Key`, `IsActive`, `Descending`, and

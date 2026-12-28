@@ -18,4 +18,6 @@ public interface IParkingLevelService
         CreateParkingLevelRequest request);
 
     Task<bool> DeactivateAsync(int id);
+
+    Task<bool> ActivateAsync(int id);
 }

@@ -5,16 +5,16 @@
 @inject TimeProvider Clock
 @inject ILogger<AccessList> Logger
 
-@if (failed)
+@if (failed && items is not null)
 {
-    <div class="alert alert-warning" role="alert">The list could not be loaded. Reload the page to try again.</div>
+    <div class="alert alert-warning" role="alert">The list could not be updated. Please try again.</div>
 }
 
 <section class="pk-card pk-section">
     <div class="mb-3"><SearchBox Placeholder="Code, licence plate or car park" SearchRequested="text => LoadAsync(text, 1)" /></div>
     @if (items is null)
     {
-        <p class="muted">@(failed ? "Not loaded." : "Loading...")</p>
+        <LoadState Text="vehicles" Failed="@failed" />
     }
     else if (items.TotalCount == 0)
     {

@@ -20,14 +20,14 @@
 
 @if (error)
 {
-    <div class="alert alert-danger" role="alert">Your dashboard could not be loaded. Reload the page to try again.</div>
+    <div class="pk-section"><LoadState Text="dashboard" Failed="true" /></div>
 }
 
 <div class="pk-grid">
-    <StatCard Title="Active reservations" Value="@(reservations?.ToString("N0") ?? "—")" Hint="Confirmed or in progress" Href="driver/reservations" />
-    <StatCard Title="My vehicles" Value="@(vehicles?.ToString("N0") ?? "—")" Hint="Registered for parking" Href="driver/vehicles" />
-    <StatCard Title="Notifications" Value="@(unread?.ToString("N0") ?? "—")" Hint="Unread" Href="notifications" />
-    <StatCard Title="Payments and receipts" Value="@(payments?.ToString("N0") ?? "—")" Hint="All your payments" Href="driver/payments" />
+    <StatCard Title="Active reservations" Value="@(reservations?.ToString("N0") ?? Missing)" Hint="Confirmed or in progress" Href="driver/reservations" />
+    <StatCard Title="My vehicles" Value="@(vehicles?.ToString("N0") ?? Missing)" Hint="Registered for parking" Href="driver/vehicles" />
+    <StatCard Title="Notifications" Value="@(unread?.ToString("N0") ?? Missing)" Hint="Unread" Href="notifications" />
+    <StatCard Title="Payments and receipts" Value="@(payments?.ToString("N0") ?? Missing)" Hint="All your payments" Href="driver/payments" />
 </div>
 
 @code {
@@ -36,6 +36,7 @@
     private int? unread;
     private int? payments;
     private bool error;
+    private string? Missing => error ? "—" : null;
 
     protected override async Task OnInitializedAsync()
     {

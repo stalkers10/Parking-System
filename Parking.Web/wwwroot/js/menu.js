@@ -39,6 +39,15 @@
         document.querySelector("main .invalid")?.focus();
     }
 
+    // Pages disable their buttons while an action runs. The one that was pressed shows it.
+    let pressed, pressedAt = 0;
+    new MutationObserver(changes => {
+        for (const { target } of changes) {
+            if (!target.disabled) target.removeAttribute("aria-busy");
+            else if (target === pressed && Date.now() - pressedAt < 2000) target.setAttribute("aria-busy", "true");
+        }
+    }).observe(document, { subtree: true, attributeFilter: ["disabled"] });
+
     // Called from Blazor components.
     window.parkingUi = {
         focusInvalid: () => setTimeout(focusInvalid, 50),
@@ -61,6 +70,18 @@
 
     document.addEventListener("click", event => {
         if (!(event.target instanceof Element)) return;
+
+        // "#content" alone would open the home page, because of <base href="/">.
+        if (event.target.closest(".pk-skip")) {
+            event.preventDefault();
+            document.getElementById("content")?.focus();
+            return;
+        }
+        const button = event.target.closest("main .btn");
+        if (button) {
+            pressed = button;
+            pressedAt = Date.now();
+        }
 
         if (event.target.closest("button.menu-toggle")) {
             changeMenu(!document.querySelector(".app-shell")?.classList.contains("menu-open"));

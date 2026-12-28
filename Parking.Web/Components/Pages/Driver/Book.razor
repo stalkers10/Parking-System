@@ -17,6 +17,7 @@
 
 <PageTitle>Reserve a space</PageTitle>
 
+<Breadcrumbs Parent="Find a space" ParentHref="driver/search" Current="Reserve a space" />
 <div class="pk-page-header">
     <div><h1>Reserve a space</h1><p class="pk-page-description">Choose your vehicle and, if you like, the exact space.</p></div>
 </div>
@@ -39,10 +40,7 @@
 }
 else if (vehicles is null)
 {
-    if (error is null)
-    {
-        <p class="muted">Loading...</p>
-    }
+    <LoadState Text="car park" Failed="@failed" />
 }
 else if (vehicles.Count == 0)
 {
@@ -70,7 +68,11 @@ else
         </div>
     </section>
 
-    @if (map is not null)
+    @if (map is null && (busy || failed))
+    {
+        <section class="pk-card pk-section"><LoadState Text="spaces" Failed="@failed" /></section>
+    }
+    else if (map is not null)
     {
         <section class="pk-card pk-section">
             <h2>Space</h2>
@@ -130,6 +132,7 @@ else
     private string? userId;
     private string? error;
     private bool busy;
+    private bool failed;
     private int vehicleId;
     private int? spaceId;
     private ParkingMap? map;
@@ -193,6 +196,7 @@ else
         if (busy) return;
         busy = true;
         error = null;
+        failed = false;
         try
         {
             await action();
@@ -204,7 +208,8 @@ else
         catch (Exception ex)
         {
             Logger.LogError(ex, "Booking page action failed");
-            error = "The action could not be completed. Reload the page to try again.";
+            if (Lot is not null && map is null) failed = true;
+            else error = "The action could not be completed. Please try again.";
         }
         finally
         {

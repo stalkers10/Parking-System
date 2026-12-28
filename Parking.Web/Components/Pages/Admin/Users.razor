@@ -41,7 +41,7 @@
     <SearchBox Placeholder="Search by name or email" SearchRequested="SearchAsync" />
     @if (page is null)
     {
-        <p class="muted mt-3">@(busy ? "Loading accounts..." : "Accounts could not be loaded. Select Refresh to try again.")</p>
+        <div class="mt-3"><LoadState Text="accounts" Failed="@(!busy)" /></div>
     }
     else if (page.Items.Count == 0)
     {
@@ -206,7 +206,8 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Loading accounts failed");
-            Alerts.Show(AlertKind.Danger, "Accounts could not be loaded. Select Refresh to try again.");
+            // Without a list, the page itself says it.
+            if (page is not null) Alerts.Show(AlertKind.Danger, "Accounts could not be loaded. Select Refresh to try again.");
         }
         finally
         {

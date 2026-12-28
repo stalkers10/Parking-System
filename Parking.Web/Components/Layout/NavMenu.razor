@@ -4,7 +4,7 @@
     <span class="app-brand-name">Parking<small>Reservation System</small></span>
 </div>
 
-<nav @onclick="() => OnNavigate.InvokeAsync()">
+<nav aria-label="Main menu" @onclick="() => OnNavigate.InvokeAsync()">
     <AuthorizeView Roles="@AppRoles.Driver">
         <div class="pk-nav-title">Driver</div>
         <NavLink class="pk-link" href="driver" Match="NavLinkMatch.All">Dashboard</NavLink>
