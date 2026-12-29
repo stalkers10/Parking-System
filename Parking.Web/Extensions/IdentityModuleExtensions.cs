@@ -14,6 +14,9 @@ public static class IdentityModuleExtensions
     public const string PasswordHint =
         "At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.";
 
+    // How long an open session can outlive a lock, role change or password reset. The default is 30 minutes.
+    public static readonly TimeSpan SessionCheckInterval = TimeSpan.FromMinutes(1);
+
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
@@ -30,6 +33,7 @@ public static class IdentityModuleExtensions
                 options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
             })
             .AddIdentityCookies();
+        services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = SessionCheckInterval);
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {

@@ -34,7 +34,7 @@
                 <button class="btn btn-primary" type="submit" disabled="@busy">Reset password</button>
                 <button class="btn btn-outline-secondary" type="button" disabled="@busy" @onclick="() => resetting = null">Cancel</button>
             </div>
-            <div id="reset-password-hint" class="form-text">@IdentityModuleExtensions.PasswordHint Their open sessions end within 30 minutes.</div>
+            <div id="reset-password-hint" class="form-text">@IdentityModuleExtensions.PasswordHint Their open sessions end within about a minute.</div>
             <ValidationMessage id="reset-password-error" For="() => resetForm.Password" />
         </EditForm>
     }
@@ -156,7 +156,7 @@
 </section>
 
 <ConfirmDialog Visible="@(locking is not null)" Title="Lock account"
-               Message="@($"Lock {locking?.Email}? They cannot log in until you unlock the account, and open sessions end within 30 minutes.")"
+               Message="@($"Lock {locking?.Email}? They cannot log in until you unlock the account, and open sessions end within about a minute.")"
                ConfirmText="Lock account" Danger="true" Responded="ConfirmLockAsync" />
 
 @code {
