@@ -63,6 +63,25 @@ Run `dotnet test` from the solution directory. The tests cover paging,
 notifications, payment status, receipt creation, revenue reporting, refund
 approval and recovery after CamPay failures. The payment tests use a fake CamPay client and do not move money.
 
+### Simultaneous bookings and search speed (Member 3)
+
+These tests run on a real SQL Server, because SQLite in memory has a single
+connection. Each test creates its own `ParkingTests_...` database and deletes it
+afterwards; `ParkingDb` is never used. On Windows they use LocalDB. Elsewhere,
+set `PARKING_TEST_SQLSERVER` to a connection string (for example the Docker
+one). Without SQL Server they are shown as skipped, with the reason.
+
+| Check | Requirement | Result on 29 December 2026 (LocalDB, development laptop) |
+|---|---|---|
+| 2 drivers book the last space at the same time, 10 rounds | BR-01, Concurrency | Exactly 1 booking in every round; the other driver is told that no space is free |
+| 20 drivers book 5 spaces at the same time, 10 rounds | BR-01, Concurrency | Exactly 5 bookings, on 5 different spaces, in every round |
+| Search with 40 car parks, 2,400 spaces and 21,600 reservations | Performance, under 2 seconds | First search 923 ms, the next ones 73 to 113 ms |
+| Free spaces of one car park, same data | Performance, under 2 seconds | First 106 ms, the next ones 21 to 28 ms |
+
+As a control, the booking tests were also run with the lock in
+`ReservationService.CreateAsync` removed. Both failed: two drivers got the same
+last space, and 14 bookings were accepted for 5 spaces.
+
 ## Integration still needed
 
 The reservation module needs to call the payment and refund services when
